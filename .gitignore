@@ -40,3 +40,9 @@ env/
 # OS files
 .DS_Store
 Thumbs.db
+
+# App cache and generated outputs
+app/cache/
+outputs/
+*.tif
+*.tiff

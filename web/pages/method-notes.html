@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>9. Method Notes — TFAM</title>
+  <link rel="stylesheet" href="/web/shared.css" />
+  <style>
+    .pipe-flow {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+    .pipe-node {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    @media (max-width: 1120px) { .pipe-flow { grid-template-columns: repeat(2, 1fr); } }
+  </style>
+</head>
+<body class="win-body">
+  <div class="standalone-bar">
+    <span><strong>9. Method Notes</strong> · Caveats, Equations &amp; Links</span>
+    <a href="/app#method-notes">Open in Shell</a>
+  </div>
+
+  <header class="win-header">
+    <div>
+      <h1 class="win-title">9. Method Notes &amp; Scientific Honesty Disclosures</h1>
+      <p class="win-sub">Paper specification: Ta, Liu, Yu, Valdes-Abellan (Remote Sens. 2026, 18, 3323) and backend repo mapping.</p>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <a class="btn btn-sm" href="https://doi.org/10.3390/rs18193323" target="_blank" rel="noopener">Paper DOI</a>
+      <a class="btn btn-sm" href="https://github.com/Prazz10/SAR-Flood-Anomaly" target="_blank" rel="noopener">GitHub Repo</a>
+    </div>
+  </header>
+
+  <main class="canvas" style="max-width:1240px;width:100%;margin:0 auto;">
+    <section class="panel">
+      <div class="panel-title">End-to-End TFAM Pipeline</div>
+      <div class="pipe-flow">
+        <div class="pipe-node"><strong>1–2. S1 GRD Seasonal Stack</strong><br/><span class="mono">VH, 1 orbit, 30 m, no speckle filter</span></div>
+        <div class="pipe-node"><strong>3–4. Gumbel &amp; Piecewise Fit</strong><br/><span class="mono">-sigma_dB, y=-ln(-ln F), C1–C9</span></div>
+        <div class="pipe-node"><strong>5–6. TCEV &amp; TabPFN Mask</strong><br/><span class="mono">2-Gumbel NLS + 83-pt Guangxi ctx</span></div>
+        <div class="pipe-node"><strong>7–8. TFAM &amp; BFEM Eval</strong><br/><span class="mono">F_TCEV inside mask; sweep 0.05–0.95</span></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-title">Equation-to-Module Mapping</div>
+      <table class="data-table" id="eqTable">
+        <thead><tr><th>Pipeline Step</th><th>Paper Reference</th><th>Module</th><th>Functions Called</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <div class="panel-title">Honesty Caveats &amp; Known Limitations (Section 3)</div>
+      <table class="data-table" id="caveatTable">
+        <thead><tr><th>#</th><th>Disclosure</th><th>Explanation</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script type="module">
+    import { apiGet } from "/web/js/api.js";
+    import { markIframeContext } from "/web/js/sync.js";
+
+    markIframeContext();
+    async function loadAbout() {
+      const d = await apiGet("/api/about");
+      document.querySelector("#eqTable tbody").innerHTML = d.equation_module_map.map((row) => `
+        <tr>
+          <td>${row.step}</td>
+          <td class="mono">${row.equation}</td>
+          <td class="mono"><strong>${row.module}</strong></td>
+          <td class="mono">${row.function}</td>
+        </tr>
+      `).join("");
+
+      document.querySelector("#caveatTable tbody").innerHTML = d.honesty_caveats.map((c) => `
+        <tr>
+          <td class="mono">${c.id}</td>
+          <td><strong>${c.title}</strong></td>
+          <td>${c.detail}</td>
+        </tr>
+      `).join("");
+    }
+    loadAbout();
+  </script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TFAM — SAR Flood Anomaly Mapping</title>
+  <link rel="stylesheet" href="/web/shared.css" />
+</head>
+<body>
+  <div class="shell-root">
+    <header class="shell-topbar">
+      <div class="brand-group">
+        <span class="brand-title">TFAM SAR Flood Anomaly Mapping</span>
+        <span class="brand-sub">Ta et al. (2026) · Remote Sens. 18, 3323</span>
+      </div>
+      <div class="context-strip">
+        <span class="chip">Region: <strong id="topRegion" class="mono">cordoba</strong></span>
+        <span class="chip">Date: <strong id="topDate" class="mono">2026-02-02</strong></span>
+        <span class="chip">Pixel: <strong id="topPixel" class="mono">none</strong></span>
+        <span class="chip" id="topGeeChip">GEE: checking</span>
+        <span class="chip" id="topClfChip">Classifier: checking</span>
+        <button class="btn btn-sm" id="popoutBtn" title="Open active window in a new browser window">Pop out window</button>
+      </div>
+    </header>
+
+    <aside class="shell-rail" aria-label="Application Windows">
+      <div class="rail-section-label">Pipeline Windows</div>
+      <button class="rail-item active" data-win="event-setup"><span><span class="rail-num">1</span>Event Setup</span></button>
+      <button class="rail-item" data-win="timeline"><span><span class="rail-num">2</span>Acquisition Timeline</span></button>
+      <button class="rail-item" data-win="pixel-inspector"><span><span class="rail-num">3</span>Pixel Inspector</span></button>
+      <button class="rail-item" data-win="feature-lab"><span><span class="rail-num">4</span>Feature Lab</span></button>
+      <button class="rail-item" data-win="flood-extent"><span><span class="rail-num">5</span>Flood Extent</span></button>
+      <button class="rail-item" data-win="tfam-viewer"><span><span class="rail-num">6</span>TFAM Viewer</span></button>
+      <button class="rail-item" data-win="accuracy"><span><span class="rail-num">7</span>Accuracy</span></button>
+      <div class="rail-section-label">Outputs &amp; Integrity</div>
+      <button class="rail-item" data-win="export"><span><span class="rail-num">8</span>Export</span></button>
+      <button class="rail-item" data-win="method-notes"><span><span class="rail-num">9</span>Method Notes</span></button>
+    </aside>
+
+    <main class="shell-frame-wrap">
+      <iframe id="winFrame" class="shell-iframe" src="/window/event-setup" title="Active TFAM Window"></iframe>
+    </main>
+  </div>
+
+  <script type="module">
+    import { apiGet } from "/web/js/api.js";
+    import { createSyncClient } from "/web/js/sync.js";
+
+    let currentWin = "event-setup";
+    const frame = document.getElementById("winFrame");
+    const railButtons = Array.from(document.querySelectorAll(".rail-item"));
+
+    function renderContextBar(state) {
+      document.getElementById("topRegion").textContent = state.region || "-";
+      document.getElementById("topDate").textContent = state.date || "-";
+      document.getElementById("topPixel").textContent = state.pixel
+        ? `${state.pixel.lat.toFixed(4)}, ${state.pixel.lon.toFixed(4)}`
+        : "none";
+    }
+
+    const sync = createSyncClient((state) => renderContextBar(state));
+    renderContextBar(sync.getState());
+
+    function selectWindow(winName) {
+      currentWin = winName;
+      frame.src = `/window/${winName}`;
+      railButtons.forEach((b) => b.classList.toggle("active", b.dataset.win === winName));
+      window.location.hash = winName;
+    }
+
+    railButtons.forEach((btn) => {
+      btn.addEventListener("click", () => selectWindow(btn.dataset.win));
+    });
+
+    document.getElementById("popoutBtn").addEventListener("click", () => {
+      window.open(`/window/${currentWin}`, `tfam_${currentWin}`, "width=1280,height=820");
+    });
+
+    const initialHash = window.location.hash.replace("#", "");
+    if (initialHash && railButtons.some((b) => b.dataset.win === initialHash)) {
+      selectWindow(initialHash);
+    }
+
+    async function refreshStatus() {
+      try {
+        const st = await apiGet("/api/status");
+        const geeEl = document.getElementById("topGeeChip");
+        geeEl.textContent = st.gee_ok ? "GEE: Ready" : "GEE: Demo Only";
+        geeEl.className = st.gee_ok ? "chip chip-ok" : "chip chip-warn";
+
+        const clfEl = document.getElementById("topClfChip");
+        clfEl.textContent = st.tabpfn_ok ? "Classifier: TabPFN" : "Classifier: Fallback";
+        clfEl.className = st.tabpfn_ok ? "chip chip-ok" : "chip chip-warn";
+      } catch (_) {}
+    }
+    refreshStatus();
+  </script>
+</body>
+</html>

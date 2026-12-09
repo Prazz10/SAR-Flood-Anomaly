@@ -125,3 +125,18 @@ tfam/
   test_synthetic.py # single-pixel validation (land vs flood-prone)
   test_grid.py      # 500-pixel synthetic scene, full metrics report
 ```
+
+## Run the app
+
+```bash
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+Open `http://127.0.0.1:8000/app` in your browser. In **1. Event Setup**, choose any preset region (`cordoba`, `zagora`, `nsw`, `guangxi`) and run **Demo Mode** offline (no Google Earth Engine auth or TabPFN HuggingFace weights required). To run API and synthetic tests:
+
+```bash
+pytest tests/
+python test_synthetic.py
+python test_grid.py
+```

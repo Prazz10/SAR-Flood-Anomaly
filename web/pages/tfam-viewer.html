@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>6. TFAM Viewer — TFAM</title>
+  <link rel="stylesheet" href="/web/shared.css" />
+  <link rel="stylesheet" href="/web/vendor/leaflet.css" />
+  <script src="/web/vendor/leaflet.js"></script>
+  <style>
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .swipe-wrap {
+      position: relative;
+      width: 100%;
+      height: 540px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .swipe-map {
+      width: 100%;
+      height: 100%;
+    }
+    .swipe-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: var(--text);
+      z-index: 900;
+      pointer-events: none;
+    }
+    .swipe-badge-left, .swipe-badge-right {
+      position: absolute;
+      top: 10px;
+      z-index: 950;
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+    .swipe-badge-left { left: 50px; }
+    .swipe-badge-right { right: 50px; }
+  </style>
+</head>
+<body class="win-body">
+  <div class="standalone-bar">
+    <span><strong>6. TFAM Viewer</strong> · Continuous Anomaly &amp; SAR Backscatter</span>
+    <a href="/app#tfam-viewer">Open in Shell</a>
+  </div>
+
+  <header class="win-header">
+    <div>
+      <h1 class="win-title">6. Temporal Flood Anomaly Map (TFAM) Viewer</h1>
+      <p class="win-sub">Eq. 9 &amp; Eq. 14: Continuous rarity score (0–1) inside TabPFN mask; 0 outside. Compare dates or inspect raw SAR VH dB.</p>
+    </div>
+    <span class="chip mono" id="activeDateBadge">Date: -</span>
+  </header>
+
+  <div id="classifierBanner" class="banner hidden" style="margin:10px 16px 0;"></div>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <div>
+        <label class="field-label" for="viewModeSelect">View Mode</label>
+        <select id="viewModeSelect">
+          <option value="single_tfam">Single Date: TFAM Anomaly (0–1)</option>
+          <option value="single_vh">Single Date: Raw SAR VH (dB)</option>
+          <option value="vh_vs_tfam">Side-by-Side: Raw SAR VH vs TFAM</option>
+          <option value="swipe">Swipe Compare: Date A vs Date B</option>
+        </select>
+      </div>
+
+      <div>
+        <label class="field-label" for="dateSlider">Primary Date: <span id="dateAStr" class="mono">-</span></label>
+        <input type="range" id="dateSlider" min="0" max="0" step="1" value="0" />
+        <div id="eventPills" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;"></div>
+      </div>
+
+      <div id="dateBBox" class="hidden">
+        <label class="field-label" for="dateBSelect">Compare Date B (for Swipe)</label>
+        <select id="dateBSelect"></select>
+        <label class="field-label" for="swipeRange" style="margin-top:8px;">Swipe Curtain: <span id="swipePct" class="mono">50%</span></label>
+        <input type="range" id="swipeRange" min="5" max="95" value="50" />
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:6px;">
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+          <input type="checkbox" id="refOutlineChk" checked />
+          Overlay CEMS Reference Outline (navy)
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+          <input type="checkbox" id="boundHitChk" />
+          Overlay TCEV Bound-Hit Flags (amber/red)
+        </label>
+      </div>
+
+      <div>
+        <label class="field-label" for="opacitySlider">Overlay Opacity: <span id="opacityTxt" class="mono">0.90</span></label>
+        <input type="range" id="opacitySlider" min="0.15" max="1" step="0.05" value="0.90" />
+      </div>
+
+      <div class="panel-subtle" id="statsPanel" style="font-size:12px;"></div>
+
+      <div class="panel-subtle" style="font-size:12px;color:var(--text-muted);">
+        TFAM is a statistical <em>rarity score</em> (0–1), not a flood probability or return period. Low VH can also stem from soil moisture, vegetation, or radar geometry.
+      </div>
+    </aside>
+
+    <main class="canvas" id="mainCanvas">
+      <div class="panel" id="singleWrap">
+        <div class="swipe-wrap">
+          <div id="mainMap" class="swipe-map"></div>
+          <div id="swipeDivider" class="swipe-divider hidden" style="left:50%;"></div>
+          <div id="swipeBadgeL" class="swipe-badge-left hidden">-</div>
+          <div id="swipeBadgeR" class="swipe-badge-right hidden">-</div>
+        </div>
+      </div>
+
+      <div class="panel hidden" id="sideWrap">
+        <div class="compare-grid">
+          <div>
+            <div class="panel-title" style="margin-bottom:6px;">Raw Sentinel-1 VH Backscatter (dB)</div>
+            <div id="vhMap" class="map-box" style="height:490px;"></div>
+          </div>
+          <div>
+            <div class="panel-title" style="margin-bottom:6px;">TFAM Anomaly Score (0–1)</div>
+            <div id="tfamCompareMap" class="map-box" style="height:490px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="padding:10px 14px;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
+          <div class="colorbar-wrap">
+            <div class="colorbar-blue"></div>
+            <div class="colorbar-labels"><span>TFAM 0.0 (normal / outside mask)</span><span>0.5</span><span>1.0 (rare anomaly)</span></div>
+          </div>
+          <div class="colorbar-wrap">
+            <div class="colorbar-vh"></div>
+            <div class="colorbar-labels"><span>SAR VH -26 dB (water/flood)</span><span>-17 dB</span><span>-8 dB (urban/forest)</span></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { apiGet, renderClassifierBanner, renderEmptyState } from "/web/js/api.js";
+    import { createScientificMap, drawPixelMarker } from "/web/js/map-helpers.js";
+    import { createSyncClient, markIframeContext } from "/web/js/sync.js";
+
+    markIframeContext();
+
+    let mainMap = null, vhMap = null, tfamCompareMap = null;
+    let layerA = null, layerB = null, refLayer = null, bhLayer = null;
+    let vhLayer = null, cmpTfamLayer = null, cmpRefLayer = null;
+    let markerMain = null;
+
+    let currentRegion = null;
+    let availableDates = [];
+    let eventDates = [];
+    let currentDataA = null;
+    let currentDataB = null;
+
+    const viewModeSelect = document.getElementById("viewModeSelect");
+    const dateSlider = document.getElementById("dateSlider");
+    const dateBSelect = document.getElementById("dateBSelect");
+    const swipeRange = document.getElementById("swipeRange");
+    const refOutlineChk = document.getElementById("refOutlineChk");
+    const boundHitChk = document.getElementById("boundHitChk");
+    const opacitySlider = document.getElementById("opacitySlider");
+
+    const sync = createSyncClient((state) => {
+      if (state.region !== currentRegion) {
+        initRegion(state.region, state.date);
+      } else if (state.date && (!currentDataA || state.date !== currentDataA.date)) {
+        const idx = availableDates.indexOf(state.date);
+        if (idx >= 0) dateSlider.value = idx;
+        loadDate(currentRegion, state.date);
+      } else if (state.pixel && mainMap) {
+        markerMain = drawPixelMarker(mainMap, markerMain, state.pixel.lat, state.pixel.lon);
+      }
+    });
+
+    function applySwipeClip() {
+      const mode = viewModeSelect.value;
+      const divider = document.getElementById("swipeDivider");
+      const bL = document.getElementById("swipeBadgeL");
+      const bR = document.getElementById("swipeBadgeR");
+
+      if (mode !== "swipe" || !layerB || !mainMap) {
+        divider.classList.add("hidden");
+        bL.classList.add("hidden");
+        bR.classList.add("hidden");
+        if (layerB && layerB.getElement()) layerB.getElement().style.clip = "";
+        return;
+      }
+
+      const pct = parseFloat(swipeRange.value);
+      document.getElementById("swipePct").textContent = `${pct}%`;
+      divider.style.left = `${pct}%`;
+      divider.classList.remove("hidden");
+      bL.textContent = `A: ${currentDataA?.date || "-"}`;
+      bR.textContent = `B: ${currentDataB?.date || "-"}`;
+      bL.classList.remove("hidden");
+      bR.classList.remove("hidden");
+
+      const el = layerB.getElement();
+      if (!el) return;
+      const size = mainMap.getSize();
+      const nw = mainMap.containerPointToLayerPoint([0, 0]);
+      const se = mainMap.containerPointToLayerPoint([size.x, size.y]);
+      const clipX = nw.x + (se.x - nw.x) * (pct / 100);
+      el.style.clip = `rect(${nw.y}px, ${se.x}px, ${se.y}px, ${clipX}px)`;
+    }
+
+    async function renderLayers() {
+      if (!currentDataA) return;
+      const mode = viewModeSelect.value;
+      const op = parseFloat(opacitySlider.value);
+      const isSide = mode === "vh_vs_tfam";
+
+      document.getElementById("singleWrap").classList.toggle("hidden", isSide);
+      document.getElementById("sideWrap").classList.toggle("hidden", !isSide);
+      document.getElementById("dateBBox").classList.toggle("hidden", mode !== "swipe");
+
+      if (!isSide) {
+        if (!mainMap) {
+          mainMap = createScientificMap("mainMap", currentDataA.bounds);
+          mainMap.on("move zoom", applySwipeClip);
+          mainMap.on("click", async (ev) => {
+            const px = await apiGet(`/api/pixel/${currentRegion}?lat=${ev.latlng.lat}&lon=${ev.latlng.lng}&date=${currentDataA.date}`);
+            markerMain = drawPixelMarker(mainMap, markerMain, px.lat, px.lon);
+            sync.setPixel({ lat: px.lat, lon: px.lon, row: px.row, col: px.col });
+          });
+        }
+        setTimeout(() => mainMap.invalidateSize(), 30);
+
+        [layerA, layerB, refLayer, bhLayer].forEach((l) => { if (l) mainMap.removeLayer(l); });
+        layerA = layerB = refLayer = bhLayer = null;
+
+        const urlA = mode === "single_vh" ? currentDataA.vh_url : currentDataA.tfam_url;
+        layerA = L.imageOverlay(urlA + `?t=${Date.now()}`, currentDataA.bounds, { opacity: op }).addTo(mainMap);
+
+        if (mode === "swipe") {
+          const dB = dateBSelect.value;
+          currentDataB = await apiGet(`/api/tfam/${currentRegion}?date=${encodeURIComponent(dB)}`);
+          layerB = L.imageOverlay(currentDataB.tfam_url + `?t=${Date.now()}`, currentDataB.bounds, { opacity: op }).addTo(mainMap);
+          layerB.on("load", applySwipeClip);
+          setTimeout(applySwipeClip, 60);
+        } else {
+          applySwipeClip();
+        }
+
+        if (refOutlineChk.checked && currentDataA.ref_outline_url) {
+          refLayer = L.imageOverlay(currentDataA.ref_outline_url + `?t=${Date.now()}`, currentDataA.bounds, { opacity: 0.95 }).addTo(mainMap);
+        }
+        if (boundHitChk.checked && currentDataA.bound_hit_url) {
+          bhLayer = L.imageOverlay(currentDataA.bound_hit_url + `?t=${Date.now()}`, currentDataA.bounds, { opacity: 0.9 }).addTo(mainMap);
+        }
+      } else {
+        if (!vhMap) vhMap = createScientificMap("vhMap", currentDataA.bounds, { showLayerControl: false });
+        if (!tfamCompareMap) tfamCompareMap = createScientificMap("tfamCompareMap", currentDataA.bounds, { showLayerControl: false });
+        setTimeout(() => { vhMap.invalidateSize(); tfamCompareMap.invalidateSize(); }, 30);
+
+        if (vhLayer) vhMap.removeLayer(vhLayer);
+        if (cmpTfamLayer) tfamCompareMap.removeLayer(cmpTfamLayer);
+        if (cmpRefLayer) tfamCompareMap.removeLayer(cmpRefLayer);
+
+        vhLayer = L.imageOverlay(currentDataA.vh_url + `?t=${Date.now()}`, currentDataA.bounds, { opacity: op }).addTo(vhMap);
+        cmpTfamLayer = L.imageOverlay(currentDataA.tfam_url + `?t=${Date.now()}`, currentDataA.bounds, { opacity: op }).addTo(tfamCompareMap);
+        if (refOutlineChk.checked && currentDataA.ref_outline_url) {
+          cmpRefLayer = L.imageOverlay(currentDataA.ref_outline_url + `?t=${Date.now()}`, currentDataA.bounds, { opacity: 0.95 }).addTo(tfamCompareMap);
+        }
+      }
+    }
+
+    async function loadDate(region, dateStr) {
+      const d = await apiGet(`/api/tfam/${region}?date=${encodeURIComponent(dateStr)}`);
+      currentDataA = d;
+      document.getElementById("dateAStr").textContent = d.date + (d.is_event_date ? " [EVENT]" : "");
+      document.getElementById("activeDateBadge").textContent = `Date: ${d.date}`;
+      renderClassifierBanner(document.getElementById("classifierBanner"), d.classifier_used);
+
+      document.getElementById("statsPanel").innerHTML = `
+        <div><strong>TFAM max:</strong> <span class="mono">${d.value_stats.max}</span> · <strong>mean (masked):</strong> <span class="mono">${d.value_stats.mean_masked}</span></div>
+        <div><strong>Masked pixels:</strong> <span class="mono">${d.value_stats.masked_pixels}</span></div>
+        <div><strong>SAR VH range:</strong> <span class="mono">${d.vh_stats.min} to ${d.vh_stats.max} dB</span></div>
+        <div><strong>Bound-hit pixels:</strong> <span class="mono">${d.bound_hit_count}</span></div>
+      `;
+
+      Array.from(document.getElementById("eventPills").children).forEach((btn) => {
+        btn.className = "btn btn-sm" + (btn.dataset.date === d.date ? " btn-primary" : "");
+      });
+
+      await renderLayers();
+    }
+
+    async function initRegion(region, preferredDate) {
+      currentRegion = region;
+      try {
+        const d = await apiGet(`/api/tfam/${region}${preferredDate ? `?date=${encodeURIComponent(preferredDate)}` : ""}`);
+        availableDates = d.available_dates;
+        eventDates = d.event_dates;
+
+        dateSlider.min = 0;
+        dateSlider.max = Math.max(0, availableDates.length - 1);
+        const idx = availableDates.indexOf(d.date);
+        dateSlider.value = idx >= 0 ? idx : 0;
+
+        dateBSelect.innerHTML = availableDates.map((dt) => `<option value="${dt}">${dt}${eventDates.includes(dt) ? " [event]" : ""}</option>`).join("");
+        dateBSelect.value = availableDates[0];
+
+        const pills = document.getElementById("eventPills");
+        pills.innerHTML = "";
+        eventDates.forEach((ev) => {
+          const b = document.createElement("button");
+          b.dataset.date = ev;
+          b.className = "btn btn-sm";
+          b.textContent = ev;
+          b.onclick = () => {
+            dateSlider.value = availableDates.indexOf(ev);
+            sync.setDate(ev);
+            loadDate(currentRegion, ev);
+          };
+          pills.appendChild(b);
+        });
+
+        await loadDate(region, d.date);
+      } catch (err) {
+        renderEmptyState(document.getElementById("mainCanvas"), "TFAM Viewer unavailable", err.message, region);
+      }
+    }
+
+    dateSlider.addEventListener("input", () => {
+      const dt = availableDates[parseInt(dateSlider.value, 10)];
+      if (dt) {
+        sync.setDate(dt);
+        loadDate(currentRegion, dt);
+      }
+    });
+    viewModeSelect.addEventListener("change", renderLayers);
+    dateBSelect.addEventListener("change", renderLayers);
+    refOutlineChk.addEventListener("change", renderLayers);
+    boundHitChk.addEventListener("change", renderLayers);
+    swipeRange.addEventListener("input", applySwipeClip);
+    opacitySlider.addEventListener("input", () => {
+      document.getElementById("opacityTxt").textContent = parseFloat(opacitySlider.value).toFixed(2);
+      renderLayers();
+    });
+
+    const init = sync.getState();
+    initRegion(init.region, init.date);
+  </script>
+</body>
+</html>

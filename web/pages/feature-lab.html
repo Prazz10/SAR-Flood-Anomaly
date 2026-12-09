@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>4. Feature Lab — TFAM</title>
+  <link rel="stylesheet" href="/web/shared.css" />
+  <link rel="stylesheet" href="/web/vendor/leaflet.css" />
+  <script src="/web/vendor/leaflet.js"></script>
+  <script src="/web/vendor/plotly.min.js"></script>
+</head>
+<body class="win-body">
+  <div class="standalone-bar">
+    <span><strong>4. Feature Lab</strong> · C1–C9 &amp; Bound-Hit Map</span>
+    <a href="/app#feature-lab">Open in Shell</a>
+  </div>
+
+  <header class="win-header">
+    <div>
+      <h1 class="win-title">4. Statistical Feature Lab (C1–C9 &amp; Bound-Hit Map)</h1>
+      <p class="win-sub">Inspect spatial distribution of any piecewise descriptor C1–C9 (Eq. 6) or TCEV parameter bound-hit pixels.</p>
+    </div>
+    <span class="chip mono" id="featBadge">-</span>
+  </header>
+
+  <div class="workspace workspace-wide-side">
+    <aside class="sidebar">
+      <div>
+        <label class="field-label" for="featureSelect">Feature / Diagnostic Layer</label>
+        <select id="featureSelect">
+          <option value="c1">C1: Slope ratio (k2 / k1)</option>
+          <option value="c2">C2: Regular slope (k1)</option>
+          <option value="c3">C3: Regular intercept (b1)</option>
+          <option value="c4">C4: Extreme slope (k2)</option>
+          <option value="c5">C5: Extreme intercept (b2)</option>
+          <option value="c6">C6: Breakpoint x [Reconstructed]</option>
+          <option value="c7">C7: Breakpoint y [Reconstructed]</option>
+          <option value="c8">C8: Temporal amplitude [Reconstructed]</option>
+          <option value="c9">C9: Mean upper 10% [Reconstructed]</option>
+          <option value="bound_hit">TCEV Bound-Hit &amp; Failed-Fit Map</option>
+        </select>
+      </div>
+
+      <div id="featureDescBox" class="panel-subtle" style="font-size:13px;"></div>
+
+      <div>
+        <div class="panel-title">Selected Pixel Values (C1–C9)</div>
+        <table class="data-table" id="pixelFeatTable">
+          <thead><tr><th>ID</th><th>Value</th><th>Status</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </aside>
+
+    <main class="canvas" id="mainCanvas">
+      <div class="panel">
+        <div id="featMap" class="map-box" style="height:400px;"></div>
+        <div class="colorbar-wrap" style="margin-top:8px;">
+          <div class="colorbar-blue" id="featColorbar"></div>
+          <div class="colorbar-labels" id="featBarLabels"><span>Low</span><span>High</span></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div id="featHist" class="chart-box" style="height:260px;"></div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { apiGet, renderEmptyState } from "/web/js/api.js";
+    import { createScientificMap, drawPixelMarker } from "/web/js/map-helpers.js";
+    import { createSyncClient, markIframeContext } from "/web/js/sync.js";
+
+    markIframeContext();
+    let map = null;
+    let overlay = null;
+    let marker = null;
+    let currentRegion = null;
+    let selectedPixelVal = null;
+
+    const featureSelect = document.getElementById("featureSelect");
+
+    const sync = createSyncClient((state) => {
+      if (state.region !== currentRegion) {
+        loadAll(state.region, featureSelect.value, state.pixel);
+      } else if (state.pixel) {
+        loadPixelValues(state.region, state.pixel.lat, state.pixel.lon, state.date);
+      }
+    });
+
+    async function loadFeature(region, featId) {
+      const data = await apiGet(`/api/feature/${region}/${featId}`);
+      const badge = document.getElementById("featBadge");
+      if (data.reconstructed) {
+        badge.textContent = "Reconstructed feature (prose in paper)";
+        badge.className = "chip chip-warn";
+      } else {
+        badge.textContent = data.equation || "Eq. 6";
+        badge.className = "chip";
+      }
+
+      document.getElementById("featureDescBox").innerHTML = `
+        <strong>${data.name}</strong><br/>
+        <span style="color:var(--text-muted);">${data.description}</span>
+        ${data.bound_hit_count !== undefined ? `<br/><span class="mono">Bound-hit: ${data.bound_hit_count} px (${data.stats.bound_hit_pct}%) · Failed: ${data.fit_failed_count} px</span>` : ""}
+      `;
+
+      if (!map) {
+        map = createScientificMap("featMap", data.bounds);
+        map.on("click", async (ev) => {
+          const st = sync.getState();
+          const px = await loadPixelValues(region, ev.latlng.lat, ev.latlng.lng, st.date);
+          if (px) sync.setPixel({ lat: px.lat, lon: px.lon, row: px.row, col: px.col });
+        });
+      }
+      if (overlay) map.removeLayer(overlay);
+      overlay = L.imageOverlay(data.overlay_url + `?t=${Date.now()}`, data.bounds, { opacity: 0.92 }).addTo(map);
+
+      if (data.stats && data.stats.vmin !== undefined) {
+        document.getElementById("featBarLabels").innerHTML =
+          `<span>${data.stats.vmin} (2nd pct)</span><span>mean ${data.stats.mean}</span><span>${data.stats.vmax} (98th pct)</span>`;
+      } else {
+        document.getElementById("featBarLabels").innerHTML =
+          `<span>Amber = bound-hit</span><span>Red = failed fit</span>`;
+      }
+
+      if (data.histogram && data.histogram.centers.length) {
+        const shapes = selectedPixelVal != null ? [{
+          type: "line", x0: selectedPixelVal, x1: selectedPixelVal, y0: 0, y1: 1, yref: "paper",
+          line: { color: "#B7791F", width: 2, dash: "dash" },
+        }] : [];
+        Plotly.newPlot("featHist", [{
+          x: data.histogram.centers,
+          y: data.histogram.counts,
+          type: "bar",
+          marker: { color: "#2563A8" },
+        }], {
+          title: { text: `${data.name} Distribution (1st–99th pct)`, font: { size: 13 } },
+          margin: { t: 36, r: 20, b: 36, l: 50 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#F4F8FC",
+          font: { family: "Inter, sans-serif", color: "#16324F", size: 12 },
+          xaxis: { gridcolor: "#D3E1EF" },
+          yaxis: { title: "Pixel Count", gridcolor: "#D3E1EF" },
+          shapes,
+        }, { responsive: true });
+      } else {
+        document.getElementById("featHist").innerHTML =
+          `<div style="padding:20px;font-size:13px;color:var(--text-muted);">Bound-hit pixels: ${data.bound_hit_count} / ${data.total_pixels} (${data.stats.bound_hit_pct}%).</div>`;
+      }
+    }
+
+    async function loadPixelValues(region, lat, lon, date) {
+      const qs = new URLSearchParams();
+      if (lat != null && lon != null) { qs.set("lat", lat); qs.set("lon", lon); }
+      if (date) qs.set("date", date);
+      const px = await apiGet(`/api/pixel/${region}?${qs.toString()}`);
+
+      const curId = featureSelect.value;
+      const match = px.features.find((f) => f.id === curId);
+      selectedPixelVal = match ? match.value : null;
+
+      if (map) marker = drawPixelMarker(map, marker, px.lat, px.lon);
+
+      document.querySelector("#pixelFeatTable tbody").innerHTML = px.features.map((f) => `
+        <tr style="${f.id === curId ? "background:var(--tint);" : ""}">
+          <td class="mono"><strong>${f.id.toUpperCase()}</strong></td>
+          <td class="mono">${f.value ?? "NaN"}</td>
+          <td>${f.reconstructed ? '<span class="chip chip-warn">Reconstructed</span>' : '<span class="chip">Exact</span>'}</td>
+        </tr>
+      `).join("");
+      return px;
+    }
+
+    async function loadAll(region, featId, pixel) {
+      currentRegion = region;
+      try {
+        await loadPixelValues(region, pixel?.lat ?? null, pixel?.lon ?? null, sync.getState().date);
+        await loadFeature(region, featId);
+      } catch (err) {
+        renderEmptyState(document.getElementById("mainCanvas"), "Feature Lab unavailable", err.message, region);
+      }
+    }
+
+    featureSelect.addEventListener("change", () => loadAll(currentRegion, featureSelect.value, sync.getState().pixel));
+
+    const init = sync.getState();
+    loadAll(init.region, "c1", init.pixel);
+  </script>
+</body>
+</html>

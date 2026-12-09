@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>3. Pixel Inspector — TFAM</title>
+  <link rel="stylesheet" href="/web/shared.css" />
+  <link rel="stylesheet" href="/web/vendor/leaflet.css" />
+  <script src="/web/vendor/leaflet.js"></script>
+  <script src="/web/vendor/plotly.min.js"></script>
+</head>
+<body class="win-body">
+  <div class="standalone-bar">
+    <span><strong>3. Pixel Inspector</strong> · Teaching Window (Eqs. 1–9)</span>
+    <a href="/app#pixel-inspector">Open in Shell</a>
+  </div>
+
+  <header class="win-header">
+    <div>
+      <h1 class="win-title">3. Pixel Inspector — Equations 1 to 9</h1>
+      <p class="win-sub">Click any pixel on the SAR map to trace sign inversion, rank CDF, double-log piecewise fit, C1–C9, and TCEV anomaly score.</p>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button class="btn btn-sm hidden" id="realSampleBtn">Inspect Real S1 Center Sample</button>
+      <span class="chip mono" id="pixelCoordChip">Pixel: center</span>
+    </div>
+  </header>
+
+  <div class="workspace-split">
+    <section class="sidebar" style="border-right:1px solid var(--border);gap:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div>
+          <label class="field-label" for="mapLayerSelect" style="display:inline;margin-right:6px;">Map Layer</label>
+          <select id="mapLayerSelect" style="width:auto;display:inline-block;">
+            <option value="vh">Raw SAR VH Backscatter (dB)</option>
+            <option value="tfam">TFAM Anomaly (0–1)</option>
+            <option value="mask">TabPFN / Fallback Flood Mask</option>
+          </select>
+        </div>
+        <span class="mono" id="layerDateLabel" style="font-size:12px;color:var(--text-muted);">-</span>
+      </div>
+
+      <div id="pixelMap" class="map-box" style="height:490px;flex:1;"></div>
+
+      <div class="colorbar-wrap">
+        <div id="mapColorbar" class="colorbar-vh"></div>
+        <div id="mapColorbarLabels" class="colorbar-labels">
+          <span>-26 dB (water/flood)</span><span>-17 dB</span><span>-8 dB (urban/forest)</span>
+        </div>
+      </div>
+
+      <div class="panel-subtle" style="font-size:12px;">
+        <div id="pixelSummaryLine" class="mono">Click anywhere on the raster to inspect pixel time series.</div>
+      </div>
+    </section>
+
+    <main class="canvas" id="rightCanvas">
+      <div class="tab-bar" role="tablist">
+        <button class="tab-btn active" data-tab="eq1">1. Raw VH (Eq. 1)</button>
+        <button class="tab-btn" data-tab="eq24">2. Sign-Inv &amp; CDF (Eqs. 2–4)</button>
+        <button class="tab-btn" data-tab="eq56">3. Double-Log &amp; C1–C9 (Eqs. 5–6)</button>
+        <button class="tab-btn" data-tab="eq79">4. TCEV Fit &amp; Score (Eqs. 7, 9)</button>
+      </div>
+
+      <div class="panel">
+        <div id="pixelChart" class="chart-box" style="height:370px;"></div>
+      </div>
+
+      <div class="panel" id="detailsPanel"></div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { apiGet, renderEmptyState } from "/web/js/api.js";
+    import { createScientificMap, drawPixelMarker } from "/web/js/map-helpers.js";
+    import { createSyncClient, markIframeContext } from "/web/js/sync.js";
+
+    markIframeContext();
+    let map = null;
+    let overlay = null;
+    let marker = null;
+    let activeTab = "eq1";
+    let currentPixelData = null;
+    let currentTfamMeta = null;
+    let currentRegion = null;
+    let currentDate = null;
+
+    const layerSelect = document.getElementById("mapLayerSelect");
+    const realSampleBtn = document.getElementById("realSampleBtn");
+
+    const sync = createSyncClient((state) => {
+      const regChanged = state.region !== currentRegion;
+      const dateChanged = state.date !== currentDate;
+      if (regChanged || dateChanged) {
+        loadRegionAndPixel(state.region, state.date, state.pixel);
+      } else if (state.pixel && (!currentPixelData || currentPixelData.lat !== state.pixel.lat || currentPixelData.lon !== state.pixel.lon)) {
+        fetchPixel(state.region, state.pixel.lat, state.pixel.lon, state.date);
+      }
+    });
+
+    function updateColorbar() {
+      const bar = document.getElementById("mapColorbar");
+      const labels = document.getElementById("mapColorbarLabels");
+      if (layerSelect.value === "vh") {
+        bar.className = "colorbar-vh";
+        labels.innerHTML = "<span>-26 dB (water/flood)</span><span>-17 dB</span><span>-8 dB (land/urban)</span>";
+      } else {
+        bar.className = "colorbar-blue";
+        labels.innerHTML = "<span>0.0 (normal)</span><span>0.5</span><span>1.0 (rare / flood)</span>";
+      }
+    }
+
+    function swapOverlay() {
+      if (!map || !currentTfamMeta) return;
+      if (overlay) map.removeLayer(overlay);
+      const url = layerSelect.value === "vh"
+        ? currentTfamMeta.vh_url
+        : layerSelect.value === "tfam"
+          ? currentTfamMeta.tfam_url
+          : currentTfamMeta.mask_url;
+      overlay = L.imageOverlay(url + `?t=${Date.now()}`, currentTfamMeta.bounds, { opacity: 0.92 }).addTo(map);
+      updateColorbar();
+    }
+
+    layerSelect.addEventListener("change", swapOverlay);
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        activeTab = btn.dataset.tab;
+        renderTab();
+      });
+    });
+
+    function renderTab() {
+      if (!currentPixelData) return;
+      const d = currentPixelData;
+      const details = document.getElementById("detailsPanel");
+
+      if (activeTab === "eq1") {
+        Plotly.newPlot("pixelChart", [
+          {
+            name: "VH backscatter (dB)",
+            x: d.series.dates,
+            y: d.series.vh_db,
+            mode: "lines+markers",
+            line: { color: "#2563A8", width: 1.8 },
+            marker: { size: 5, color: "#2563A8" },
+          },
+          {
+            name: `Selected date (${d.event_date})`,
+            x: [d.event_date],
+            y: [d.event_vh_db],
+            mode: "markers",
+            marker: { size: 12, color: "#B7791F", symbol: "diamond", line: { color: "#16324F", width: 1.5 } },
+          },
+        ], {
+          title: { text: "Eq. 1: Seasonal Sentinel-1 VH Backscatter (dB)", font: { size: 14 } },
+          margin: { t: 40, r: 20, b: 45, l: 55 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#F4F8FC",
+          font: { family: "Inter, sans-serif", color: "#16324F" },
+          yaxis: { title: "sigma0_dB (dB)", gridcolor: "#D3E1EF" },
+          xaxis: { title: "Acquisition Date", gridcolor: "#D3E1EF" },
+        }, { responsive: true });
+
+        details.innerHTML = `
+          <div class="panel-title">Equation 1 Summary (${d.source})</div>
+          <p class="mono" style="margin:0;">N = ${d.series.vh_db.length} seasonal observations · Event ${d.event_date}: VH = ${d.event_vh_db} dB · P(flood) = ${d.p_flood ?? "n/a"} · TFAM = ${d.tfam ?? "n/a"}</p>
+        `;
+      } else if (activeTab === "eq24") {
+        Plotly.newPlot("pixelChart", [
+          {
+            name: "Empirical CDF F_i = i/(n+1)",
+            x: d.cdf.x_sorted,
+            y: d.cdf.f_empirical,
+            mode: "lines+markers",
+            line: { color: "#2563A8", width: 2 },
+            marker: { size: 5 },
+          },
+          {
+            name: "Event sigma'_dB",
+            x: [d.event_sigma_prime, d.event_sigma_prime],
+            y: [0, 1],
+            mode: "lines",
+            line: { color: "#B7791F", width: 2, dash: "dash" },
+          },
+        ], {
+          title: { text: "Eqs. 2–4: Sign-Inverted Sorted Series & Rank Empirical CDF", font: { size: 14 } },
+          margin: { t: 40, r: 20, b: 45, l: 55 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#F4F8FC",
+          font: { family: "Inter, sans-serif", color: "#16324F" },
+          xaxis: { title: "sigma'_dB = -sigma_dB (higher = lower backscatter / wetter)", gridcolor: "#D3E1EF" },
+          yaxis: { title: "Empirical CDF F(x) = i / (n+1)", range: [0, 1.03], gridcolor: "#D3E1EF" },
+        }, { responsive: true });
+
+        details.innerHTML = `
+          <div class="panel-title">Sign Inversion &amp; Rank CDF (features.py)</div>
+          <p class="mono" style="margin:0;">Eq. 2: sigma'_dB = -sigma_dB (event = ${d.event_sigma_prime} dB) · Eq. 3–4: sorted ascending, F_i = i/(n+1) with n=${d.cdf.x_sorted.length}.</p>
+        `;
+      } else if (activeTab === "eq56") {
+        const pf = d.piecewise_fit;
+        Plotly.newPlot("pixelChart", [
+          {
+            name: "Gumbel variate y = -ln(-ln F)",
+            x: d.cdf.x_sorted,
+            y: d.cdf.y_gumbel,
+            mode: "markers",
+            marker: { color: "#5B7590", size: 6 },
+          },
+          {
+            name: `Regular segment (slope C2=${pf.slope1.toFixed(3)})`,
+            x: pf.seg1_x,
+            y: pf.seg1_y,
+            mode: "lines",
+            line: { color: "#2563A8", width: 2.5 },
+          },
+          {
+            name: `Extreme segment (slope C4=${pf.slope2.toFixed(3)})`,
+            x: pf.seg2_x,
+            y: pf.seg2_y,
+            mode: "lines",
+            line: { color: "#2E8B6E", width: 2.5 },
+          },
+          {
+            name: `Breakpoint (C6=${pf.breakpoint_x.toFixed(2)}, C7=${pf.breakpoint_y.toFixed(2)})`,
+            x: [pf.breakpoint_x],
+            y: [pf.breakpoint_y],
+            mode: "markers",
+            marker: { color: "#B7791F", size: 12, symbol: "star", line: { color: "#16324F", width: 1 } },
+          },
+        ], {
+          title: { text: "Eqs. 5–6: Double-Log Gumbel Plot & Two-Segment Piecewise Fit", font: { size: 14 } },
+          margin: { t: 40, r: 20, b: 45, l: 55 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#F4F8FC",
+          font: { family: "Inter, sans-serif", color: "#16324F" },
+          xaxis: { title: "Sorted sigma'_dB", gridcolor: "#D3E1EF" },
+          yaxis: { title: "y = -ln(-ln F)", gridcolor: "#D3E1EF" },
+        }, { responsive: true });
+
+        const rowsHtml = d.features.map((f) => `
+          <tr>
+            <td class="mono"><strong>${f.id.toUpperCase()}</strong></td>
+            <td>${f.name.replace(/^C\d:\s*/, "")} ${f.reconstructed ? '<span class="chip chip-warn">Reconstructed</span>' : ""}</td>
+            <td class="mono">${f.value === null ? "NaN" : f.value}</td>
+            <td class="mono" style="color:var(--text-muted);">${f.equation}</td>
+          </tr>
+        `).join("");
+        details.innerHTML = `
+          <div class="panel-title">Nine Statistical Descriptors C1–C9 (SSE = ${pf.sse.toFixed(4)})</div>
+          <table class="data-table">
+            <thead><tr><th>ID</th><th>Descriptor</th><th>Value</th><th>Ref</th></tr></thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        `;
+      } else if (activeTab === "eq79") {
+        const tc = d.tcev;
+        Plotly.newPlot("pixelChart", [
+          {
+            name: "Empirical CDF F_i",
+            x: d.cdf.x_sorted,
+            y: d.cdf.f_empirical,
+            mode: "markers",
+            marker: { color: "#5B7590", size: 6 },
+          },
+          {
+            name: "Fitted TCEV CDF (Eq. 7)",
+            x: tc.curve_x,
+            y: tc.curve_cdf,
+            mode: "lines",
+            line: { color: "#2563A8", width: 2.5 },
+          },
+          {
+            name: `Event F_TCEV = ${d.event_tcev_cdf.toFixed(4)} (Eq. 9)`,
+            x: [d.event_sigma_prime],
+            y: [d.event_tcev_cdf],
+            mode: "markers",
+            marker: { color: "#B7791F", size: 13, symbol: "diamond", line: { color: "#16324F", width: 1.5 } },
+          },
+        ], {
+          title: { text: "Eqs. 7 & 9: Fitted TCEV Curve vs Empirical CDF", font: { size: 14 } },
+          margin: { t: 40, r: 20, b: 45, l: 55 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#F4F8FC",
+          font: { family: "Inter, sans-serif", color: "#16324F" },
+          xaxis: { title: "sigma'_dB = -sigma_dB", gridcolor: "#D3E1EF" },
+          yaxis: { title: "Cumulative Probability (TFAM Rarity Score)", range: [0, 1.04], gridcolor: "#D3E1EF" },
+        }, { responsive: true });
+
+        const boundBadge = tc.bound_hit
+          ? '<span class="chip chip-warn">Bound-hit: slope alpha collapsed to 1e-3</span>'
+          : '<span class="chip chip-ok">No bound hit</span>';
+        const clfFlag = d.classifier_used === "fallback"
+          ? '<span class="chip chip-warn">Fallback classifier (not TabPFN)</span>'
+          : (d.classifier_used === "tabpfn" ? '<span class="chip chip-ok">TabPFN</span>' : "");
+
+        details.innerHTML = `
+          <div class="panel-title">Fitted TCEV Parameters (tcev.py) &amp; Event Rarity Score</div>
+          <p class="mono" style="margin:0 0 8px;">a1=${tc.a1}, b1=${tc.b1}, a2=${tc.a2}, b2=${tc.b2}</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            ${boundBadge}
+            ${clfFlag}
+            <span class="chip mono">Eq. 9 F_TCEV = ${d.event_tcev_cdf}</span>
+            <span class="chip mono">TFAM = ${d.tfam ?? "n/a"}</span>
+          </div>
+          <p style="margin:8px 0 0;font-size:12px;color:var(--text-muted);">
+            Caveat (Sec 3.2): TCEV is a two-component seasonal distribution approximation, not a flood return-period model.
+          </p>
+        `;
+      }
+    }
+
+    async function fetchPixel(region, lat, lon, date, sample = null) {
+      const params = new URLSearchParams();
+      if (date) params.set("date", date);
+      if (sample) {
+        params.set("sample", sample);
+      } else if (lat != null && lon != null) {
+        params.set("lat", lat);
+        params.set("lon", lon);
+      }
+      const d = await apiGet(`/api/pixel/${region}?${params.toString()}`);
+      currentPixelData = d;
+      document.getElementById("pixelCoordChip").textContent =
+        d.row != null ? `Row ${d.row}, Col ${d.col} (${d.lat.toFixed(4)}, ${d.lon.toFixed(4)})` : `Real Center (${d.lat.toFixed(4)}, ${d.lon.toFixed(4)})`;
+      document.getElementById("pixelSummaryLine").textContent =
+        `VH=${d.event_vh_db} dB | C1=${d.features[0].value} | TCEV=${d.event_tcev_cdf} | P(flood)=${d.p_flood ?? "-"} | TFAM=${d.tfam ?? "-"}`;
+      if (map) {
+        marker = drawPixelMarker(map, marker, d.lat, d.lon);
+      }
+      renderTab();
+    }
+
+    async function loadRegionAndPixel(region, date, pixel) {
+      currentRegion = region;
+      currentDate = date;
+      realSampleBtn.classList.toggle("hidden", !["cordoba", "zagora"].includes(region));
+
+      try {
+        const tf = await apiGet(`/api/tfam/${region}${date ? `?date=${encodeURIComponent(date)}` : ""}`);
+        currentTfamMeta = tf;
+        currentDate = tf.date;
+        document.getElementById("layerDateLabel").textContent = `Date: ${tf.date}`;
+
+        if (!map) {
+          map = createScientificMap("pixelMap", tf.bounds);
+          map.on("click", async (ev) => {
+            const lat = ev.latlng.lat;
+            const lon = ev.latlng.lng;
+            await fetchPixel(currentRegion, lat, lon, currentDate);
+            if (currentPixelData) {
+              sync.setPixel({ lat: currentPixelData.lat, lon: currentPixelData.lon, row: currentPixelData.row, col: currentPixelData.col });
+            }
+          });
+        } else {
+          map.fitBounds(tf.bounds, { padding: [14, 14] });
+        }
+        swapOverlay();
+
+        await fetchPixel(region, pixel?.lat ?? null, pixel?.lon ?? null, tf.date);
+      } catch (err) {
+        renderEmptyState(document.getElementById("rightCanvas"), "Pixel Inspector unavailable", err.message, region);
+      }
+    }
+
+    realSampleBtn.addEventListener("click", () => {
+      fetchPixel(currentRegion, null, null, currentDate, "real_center");
+    });
+
+    const init = sync.getState();
+    loadRegionAndPixel(init.region, init.date, init.pixel);
+  </script>
+</body>
+</html>

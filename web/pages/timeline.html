@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>2. Acquisition Timeline — TFAM</title>
+  <link rel="stylesheet" href="/web/shared.css" />
+  <script src="/web/vendor/plotly.min.js"></script>
+</head>
+<body class="win-body">
+  <div class="standalone-bar">
+    <span><strong>2. Acquisition Timeline</strong></span>
+    <a href="/app#timeline">Open in Shell</a>
+  </div>
+
+  <header class="win-header">
+    <div>
+      <h1 class="win-title">2. Sentinel-1 Seasonal Acquisition Timeline</h1>
+      <p class="win-sub">Step 2 (Sec 3.1): Same 3-month season acquisitions kept (blue) vs out-of-season dropped (gray); no averaging or speckle filtering.</p>
+    </div>
+    <span class="chip mono" id="activeDateChip">Date: -</span>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="panel-subtle">
+        <div class="panel-title">Orbit &amp; Filter Config</div>
+        <table class="data-table" id="metaTable"><tbody></tbody></table>
+      </div>
+
+      <div>
+        <div class="panel-title">Event Date Shortcuts</div>
+        <div id="eventButtons" style="display:flex;flex-direction:column;gap:6px;"></div>
+      </div>
+
+      <div class="panel-subtle" style="font-size:12px;color:var(--text-muted);">
+        Hover any point for acquisition date and orbit geometry. Click any <strong>kept</strong> acquisition to set it as the global active date across Pixel Inspector, TFAM Viewer, and Accuracy.
+      </div>
+    </aside>
+
+    <main class="canvas" id="mainCanvas">
+      <div class="panel">
+        <div id="timelineChart" class="chart-box" style="height:440px;"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title">Kept vs Dropped Breakdown by Year</div>
+        <div id="yearChart" class="chart-box" style="height:260px;"></div>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { apiGet, renderEmptyState } from "/web/js/api.js";
+    import { createSyncClient, markIframeContext } from "/web/js/sync.js";
+
+    markIframeContext();
+    let currentRegion = null;
+    let currentDate = null;
+
+    const sync = createSyncClient((state) => {
+      if (state.region !== currentRegion) loadTimeline(state.region, state.date);
+      else if (state.date !== currentDate) {
+        currentDate = state.date;
+        document.getElementById("activeDateChip").textContent = `Date: ${currentDate}`;
+      }
+    });
+
+    async function loadTimeline(region, date) {
+      currentRegion = region;
+      currentDate = date;
+      document.getElementById("activeDateChip").textContent = `Date: ${date || "-"}`;
+
+      try {
+        const data = await apiGet(`/api/timeline/${region}`);
+        document.querySelector("#metaTable tbody").innerHTML = `
+          <tr><th>Region</th><td class="mono">${data.region}</td></tr>
+          <tr><th>Pass / Orbit</th><td class="mono">${data.pass_direction} · #${data.relative_orbit}</td></tr>
+          <tr><th>Season</th><td class="mono">${data.season_label}</td></tr>
+          <tr><th>Kept</th><td class="mono">${data.kept_count} scenes</td></tr>
+          <tr><th>Dropped</th><td class="mono">${data.dropped_count} scenes</td></tr>
+        `;
+
+        const evWrap = document.getElementById("eventButtons");
+        evWrap.innerHTML = "";
+        data.event_dates.forEach((d) => {
+          const b = document.createElement("button");
+          b.className = "btn btn-sm" + (d === currentDate ? " btn-primary" : "");
+          b.textContent = `Select event ${d}`;
+          b.onclick = () => {
+            sync.setDate(d);
+            loadTimeline(currentRegion, d);
+          };
+          evWrap.appendChild(b);
+        });
+
+        const kept = data.acquisitions.filter((a) => a.kept && !a.is_event);
+        const dropped = data.acquisitions.filter((a) => !a.kept);
+        const events = data.acquisitions.filter((a) => a.is_event);
+
+        const traces = [
+          {
+            name: "Dropped (out of season)",
+            x: dropped.map((a) => a.date),
+            y: dropped.map((a) => a.month),
+            mode: "markers",
+            type: "scatter",
+            marker: { color: "#D3E1EF", size: 7, line: { color: "#5B7590", width: 1 } },
+            text: dropped.map((a) => `${a.date} | Dropped | ${data.pass_direction} #${data.relative_orbit}`),
+            hoverinfo: "text",
+            customdata: dropped.map((a) => ({ kept: false, date: a.date })),
+          },
+          {
+            name: "Kept (in-season baseline)",
+            x: kept.map((a) => a.date),
+            y: kept.map((a) => a.month),
+            mode: "markers",
+            type: "scatter",
+            marker: { color: "#2563A8", size: 9 },
+            text: kept.map((a) => `${a.date} | KEPT | ${data.pass_direction} #${data.relative_orbit} (click to select)`),
+            hoverinfo: "text",
+            customdata: kept.map((a) => ({ kept: true, date: a.date })),
+          },
+          {
+            name: "Target Event Date",
+            x: events.map((a) => a.date),
+            y: events.map((a) => a.month),
+            mode: "markers",
+            type: "scatter",
+            marker: { color: "#B7791F", size: 13, symbol: "diamond", line: { color: "#16324F", width: 1.5 } },
+            text: events.map((a) => `${a.date} | EVENT | ${data.pass_direction} #${data.relative_orbit} (click to select)`),
+            hoverinfo: "text",
+            customdata: events.map((a) => ({ kept: true, date: a.date })),
+          },
+        ];
+
+        const shapes = events.map((e) => ({
+          type: "line", x0: e.date, x1: e.date, y0: 0.5, y1: 12.5,
+          line: { color: "#B7791F", width: 1.5, dash: "dot" },
+        }));
+
+        Plotly.newPlot("timelineChart", traces, {
+          margin: { t: 24, r: 20, b: 48, l: 55 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#F4F8FC",
+          font: { family: "Inter, sans-serif", color: "#16324F", size: 13 },
+          yaxis: { title: "Calendar Month", dtick: 1, range: [0.5, 12.5], gridcolor: "#D3E1EF" },
+          xaxis: { title: "Acquisition Date", gridcolor: "#D3E1EF" },
+          legend: { orientation: "h", y: 1.08 },
+          shapes,
+        }, { responsive: true });
+
+        document.getElementById("timelineChart").on("plotly_click", (ev) => {
+          const pt = ev.points && ev.points[0];
+          if (pt && pt.customdata && pt.customdata.kept) {
+            sync.setDate(pt.customdata.date);
+            currentDate = pt.customdata.date;
+            document.getElementById("activeDateChip").textContent = `Date: ${currentDate}`;
+          }
+        });
+
+        // Yearly bar chart
+        const years = [...new Set(data.acquisitions.map((a) => a.year))].sort();
+        const keptPerYear = years.map((y) => data.acquisitions.filter((a) => a.year === y && a.kept).length);
+        const dropPerYear = years.map((y) => data.acquisitions.filter((a) => a.year === y && !a.kept).length);
+        Plotly.newPlot("yearChart", [
+          { name: "Kept", x: years, y: keptPerYear, type: "bar", marker: { color: "#2563A8" } },
+          { name: "Dropped", x: years, y: dropPerYear, type: "bar", marker: { color: "#D3E1EF" } },
+        ], {
+          barmode: "stack",
+          margin: { t: 18, r: 20, b: 38, l: 50 },
+          paper_bgcolor: "#FFFFFF",
+          plot_bgcolor: "#F4F8FC",
+          font: { family: "Inter, sans-serif", color: "#16324F", size: 12 },
+          yaxis: { title: "Scenes", gridcolor: "#D3E1EF" },
+          xaxis: { dtick: 1 },
+        }, { responsive: true });
+      } catch (err) {
+        renderEmptyState(document.getElementById("mainCanvas"), "Timeline unavailable", err.message, region);
+      }
+    }
+
+    const init = sync.getState();
+    loadTimeline(init.region, init.date);
+  </script>
+</body>
+</html>
