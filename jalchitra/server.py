@@ -217,6 +217,22 @@ def export(req: ExportIn):
     return Response(body, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
+@app.get("/api/snow")
+def snow(lon: float = Query(..., ge=-180, le=180), lat: float = Query(..., ge=-80, le=80)):
+    rec = history.snow_record(lon, lat)
+    if rec is None:
+        raise HTTPException(502, "No snowfall record is available for this place right now")
+    return rec
+
+
+@app.get("/api/snow-forecast")
+def snow_fc(lon: float = Query(..., ge=-180, le=180), lat: float = Query(..., ge=-80, le=80)):
+    fc = history.snow_forecast(lon, lat)
+    if fc is None:
+        raise HTTPException(502, "No snowfall forecast is available right now")
+    return fc
+
+
 @app.get("/api/sar/status")
 def sar_status():
     return sar_history.earth_engine_status()

@@ -15,6 +15,9 @@
     { name: "Wuzhou, China", sub: "Xi River", lon: 111.300, lat: 23.478 },
     { name: "Guwahati, Assam, India", sub: "Brahmaputra · monsoon floods", lon: 91.745, lat: 26.180 },
     { name: "Silchar, Assam, India", sub: "Barak river · June 2022 flood", lon: 92.797, lat: 24.823 },
+    { name: "Gulmarg, Kashmir, India", sub: "❄ snow · ski slopes", lon: 74.380, lat: 34.048, hazard: "snow" },
+    { name: "Manali, Himachal, India", sub: "❄ snow · Beas valley", lon: 77.189, lat: 32.243, hazard: "snow" },
+    { name: "Shimla, Himachal, India", sub: "❄ snow · hill town", lon: 77.173, lat: 31.104, hazard: "snow" },
   ];
   const UNKNOWN = 655.35;           // HAND sentinel (cells that drain out of the window)
   const PERMANENT = 75;             // % occurrence treated as normal river/lake water
@@ -25,7 +28,8 @@
   const fmt = (v, d = 1) => (v == null || !isFinite(v) ? "–" : Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }));
 
   const state = {
-    area: null, place: "", stage: 2, rain: 0, mode: "depth",
+    area: null, place: "", stage: 2, rain: 0, mode: "depth", hazard: "flood",
+    snowCm: 0, snowline: 0, snowRef: 0, snowRec: null,
     hand: null, elev: null, occ: null, drain: null, n: 0,
     buildings: null, bHand: null, playing: false, popup: null,
   };
@@ -77,7 +81,7 @@
     const b = document.createElement("button");
     b.className = "chip"; b.type = "button";
     b.innerHTML = `${p.name} <small>· ${p.sub}</small>`;
-    b.onclick = () => loadArea(p.lon, p.lat, p.name);
+    b.onclick = () => { setHazard(p.hazard || "flood"); loadArea(p.lon, p.lat, p.name); };
     $("presets").append(b);
   }
 
@@ -86,7 +90,7 @@
     const b = document.createElement("button");
     b.className = "menu-item"; b.type = "button";
     b.innerHTML = `<span class="grow">${p.name}<small>${p.sub}</small></span>`;
-    b.onclick = () => { closeMenu(); loadArea(p.lon, p.lat, p.name); };
+    b.onclick = () => { closeMenu(); setHazard(p.hazard || "flood"); loadArea(p.lon, p.lat, p.name); };
     $("menu-presets").append(b);
   }
   const closeMenu = () => { $("places-menu").hidden = true; $("places-btn").setAttribute("aria-expanded", "false"); };
@@ -223,6 +227,7 @@
       state.fac[i] = fac[i] / 255; state.pond[i] = pondCm[i] / 100;
     }
     state.occ = decode(area.layers.occurrence_u8, Uint8Array);
+    computeSlope();
     state.basin = decode(area.layers.basin_i32, Int32Array);
     state.river = area.layers.river_u8 ? decode(area.layers.river_u8, Uint8Array) : new Uint8Array(state.n);
     state.riverStages = new Float32Array(1 + (area.rivers || []).length);
@@ -260,11 +265,12 @@
 
     const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]);
     map.fitBounds([[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
-      { pitch: 60, bearing: -18, padding: { top: 70, bottom: 40, left: 40, right: window.innerWidth > 720 ? 400 : 40 }, duration: 2000 });
+      { pitch: state.elevRange && state.elevRange[1] - state.elevRange[0] > 800 ? 50 : 60, bearing: -18, padding: { top: 70, bottom: 40, left: 40, right: window.innerWidth > 720 ? 400 : 40 }, duration: 2000 });
 
     loadBuildings(coords);
     loadExposure(coords);
     loadForecast();
+    state.snowRec = null; loadSnow();
     markSaveButton();
   }
 
@@ -451,6 +457,186 @@
       `${rv.return_levels["10"] < 500 ? "tributary" : "river"} near ${rv.lat.toFixed(3)}, ${rv.lon.toFixed(3)} <strong>${fmt(state.riverStages[k + 1])} m</strong>`).join("; ") + ".";
   }
 
+  // ---------------------------------------------------------------- snow
+  // Fresh-snow model: the 3-day snowfall S (ERA5, at the record's reference elevation) falls above the snowline Z,
+  // with a ±100 m rain/snow mixing band and an orographic increase of +50 % per 1000 m above the reference.
+  const SNOW_BAND = 100, OROGRAPHIC = 0.5;
+  function snowDepth(i) {
+    const S = state.snowCm / 100; if (S <= 0) return 0;
+    const e = state.elev[i];
+    const band = Math.max(0, Math.min(1, (e - (state.snowline - SNOW_BAND)) / (2 * SNOW_BAND)));
+    if (band <= 0) return 0;
+    const oro = Math.max(0.3, Math.min(2.5, 1 + OROGRAPHIC * (e - state.snowRef) / 1000));
+    return S * band * oro;
+  }
+  const isAvalanche = (i, d) => d >= 0.3 && state.slope[i] >= 30 && state.slope[i] <= 45;
+  function computeSlope() {   // degrees, central differences on the elevation grid
+    const { width: w, height: h, cell_m } = state.area.grid, e = state.elev, sl = new Float32Array(w * h);
+    let lo = Infinity, hi = -Infinity;
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const i = r * w + c, v = e[i];
+      if (v < lo) lo = v; if (v > hi) hi = v;
+      const dx = (e[r * w + Math.min(w - 1, c + 1)] - e[r * w + Math.max(0, c - 1)]) / (2 * cell_m);
+      const dy = (e[Math.min(h - 1, r + 1) * w + c] - e[Math.max(0, r - 1) * w + c]) / (2 * cell_m);
+      sl[i] = Math.atan(Math.hypot(dx, dy)) * 180 / Math.PI;
+    }
+    state.slope = sl; state.elevRange = [lo, hi];
+  }
+  const snowLUT = (() => {
+    const lut = new Uint32Array(256);
+    const stops = [[0, [200, 220, 240, 150]], [0.5, [232, 240, 250, 205]], [1, [255, 255, 255, 240]]];
+    for (let i = 0; i < 256; i++) lut[i] = rgba(ramp(stops, i / 255));
+    return lut;
+  })();
+  const C_AVAL = rgba([255, 120, 40, 225]);
+
+  function setHazard(h) {
+    state.hazard = h;
+    document.body.dataset.hazard = h;
+    for (const b of document.querySelectorAll(".hz-btn")) { const on = b.dataset.hazard === h; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); }
+    const L = h === "snow"
+      ? { area: "km² under snow", people: "people in snowed-in areas", bld: "buildings snowed in", deep: "km² avalanche-prone", road: "km of road under snow" }
+      : { area: "km² flooded", people: "people in flooded areas", bld: "buildings reached", deep: "km² deeper than 1.5 m", road: "km of road under water" };
+    for (const [k, v] of Object.entries(L)) $(`l-${k}`).textContent = v;
+    if (state.area) { if (h === "snow" && !state.snowRec) loadSnow(); update(); }
+  }
+
+  function snowT(cm) {
+    const r = state.snowRec; if (!r || !r.snowy || cm <= 0) return null;
+    const G = Math.exp(-Math.exp(-(cm - r.gumbel.loc) / r.gumbel.scale));
+    const F = 1 - r.p_snow_winter + r.p_snow_winter * G;
+    return F >= 1 ? Infinity : 1 / (1 - F);
+  }
+  function snowWord(cm) { const T = snowT(cm); return T == null ? "a hypothetical" : T < 1.05 ? "an ordinary" : `a ${tText(T)}`; }
+
+  async function loadSnow() {
+    const a = state.area, id = a.id;
+    try {
+      const r = await fetch(`/api/snow?lon=${a.center[0]}&lat=${a.center[1]}`);
+      if (!r.ok) throw new Error((await r.json()).detail);
+      const rec = await r.json();
+      if (!state.area || state.area.id !== id) return;
+      state.snowRec = rec; setupSnow(rec);
+    } catch (err) {
+      state.snowRec = { snowy: false, error: err.message }; setupSnow(state.snowRec);
+    }
+    loadSnowForecast(id);
+  }
+
+  function setupSnow(rec) {
+    const [lo, hi] = state.elevRange;
+    state.snowRef = rec.elevation_m != null ? rec.elevation_m : (lo + hi) / 2;
+    $("snow-ref").textContent = Math.round(state.snowRef).toLocaleString();
+    const chips = [{ label: "No snow", cm: 0 }];
+    let max = 100;
+    if (rec.snowy) {
+      for (const T of ["2", "10", "100"]) chips.push({ label: `${T}-year snowfall`, cm: rec.return_levels[T] });
+      const top = rec.annual_peaks.reduce((m, p) => (p.cm > m.cm ? p : m), rec.annual_peaks[0]);
+      chips.push({ label: `Record (${top.label})`, cm: top.cm });
+      max = Math.ceil(Math.max(rec.return_levels["100"] * 1.4, top.cm * 1.25, 30) / 10) * 10;
+      state.snowCm = rec.return_levels["10"];
+    } else state.snowCm = 0;
+    $("snow").max = max; $("snow").value = state.snowCm;
+    const box = $("snow-chips"); box.innerHTML = "";
+    for (const c of chips) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.dataset.cm = c.cm;
+      b.innerHTML = `${c.label} <small>${fmt(c.cm, 0)} cm</small>`;
+      b.onclick = () => { state.snowCm = c.cm; $("snow").value = c.cm; update(); };
+      box.append(b);
+    }
+    // snowline: slider spans the terrain; default = typical snowline in this place's biggest storms
+    const zmin = Math.floor((lo - 300) / 100) * 100, zmax = Math.ceil((hi + 300) / 100) * 100;
+    $("snowline").min = zmin; $("snowline").max = zmax;
+    const storm = rec.snowy ? Math.min(Math.max(rec.storm_snowline_m, zmin), zmax) : Math.round((lo + hi) / 2);
+    state.snowline = storm; $("snowline").value = storm;
+    const sorted = Float32Array.from(state.elev).sort(), q = (p) => sorted[Math.floor(p * (sorted.length - 1))];
+    const zc = [{ label: rec.snowy ? "Big-storm snowline" : "Mid-slope", z: storm }, { label: "Valley floor", z: Math.round(q(0.02) - 120) }, { label: "Peaks only", z: Math.round(q(0.85)) }];
+    const zb = $("snowline-chips"); zb.innerHTML = "";
+    for (const c of zc) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.dataset.z = c.z;
+      b.innerHTML = `${c.label} <small>${c.z.toLocaleString()} m</small>`;
+      b.onclick = () => { state.snowline = c.z; $("snowline").value = c.z; update(); };
+      zb.append(b);
+    }
+    $("snowline-note").innerHTML = rec.snowy ? `<small>big storms: ≈${rec.storm_temperature_c} °C at ${Math.round(state.snowRef)} m</small>` : "";
+    update();
+  }
+
+  function renderSnow() {
+    if (!snowMode()) return;
+    const rec = state.snowRec, cm = state.snowCm;
+    const badge = $("snow-badge");
+    if (!rec) { $("snow-title").textContent = "Loading snowfall record…"; $("snow-text").textContent = ""; return; }
+    if (!rec.snowy) {
+      badge.className = "badge none"; badge.textContent = "No snow climate";
+      $("snow-title").textContent = rec.error ? "Snowfall record unavailable" : "It practically never snows here";
+      $("snow-text").textContent = rec.error || `Only ${rec.snow_winters} of ${rec.winters} winters since 1940 had even 1 cm of snow in 3 days. The sliders still let you explore a hypothetical snowfall.`;
+      $("snow-years").innerHTML = ""; $("snow-rp").innerHTML = "<small>hypothetical</small>"; return;
+    }
+    const T = snowT(cm), sev = severityOf(cm > 0 ? T : null);
+    $("snow-rp").innerHTML = cm <= 0 ? "<small>no fresh snow</small>" : `<strong>${snowWord(cm)}</strong>snowfall, 3-day total`;
+    badge.className = `badge ${cm > 0 ? sev.cls : "none"}`; badge.textContent = cm > 0 ? sev.label : "–";
+    const peaks = rec.annual_peaks, yrs = `${rec.period[0].slice(0, 4)}–${rec.period[1].slice(0, 4)}`;
+    const hits = peaks.filter((p) => p.cm >= cm && cm > 0);
+    if (cm <= 0) { $("snow-title").textContent = "No fresh snow"; $("snow-text").textContent = "Raise the snowfall or pick a scenario."; }
+    else if (hits.length) {
+      const last = hits.reduce((m, p) => (p.date > m.date ? p : m), hits[0]);
+      $("snow-title").textContent = `Yes, in ${hits.length} of ${peaks.length} winters`;
+      $("snow-text").innerHTML = `A 3-day snowfall this heavy happened in ${hits.length} winter${hits.length > 1 ? "s" : ""} of the ${yrs} record, most recently around ${niceDate(last.date)}. Big storms here usually bring snow down to about <strong>${rec.storm_snowline_m.toLocaleString()} m</strong>.`;
+    } else {
+      const top = peaks.reduce((m, p) => (p.cm > m.cm ? p : m), peaks[0]);
+      $("snow-title").textContent = "Not in the snowfall record";
+      $("snow-text").innerHTML = `More than any winter of the ${yrs} record (heaviest: ${fmt(top.cm, 0)} cm around ${niceDate(top.date)}), so it would be unprecedented.`;
+    }
+    $("snow-years").innerHTML = peaks.filter((p) => p.year >= 1980).map((p) => `<span class="yr ${p.cm >= cm && cm > 0 ? "hit" : ""}" title="${niceDate(p.date)} · ${fmt(p.cm, 1)} cm">${p.label}</span>`).join("");
+  }
+
+  async function loadSnowForecast(id) {
+    const box = $("snow-forecast"), rec = state.snowRec, a = state.area;
+    box.hidden = true;
+    try {
+      const r = await fetch(`/api/snow-forecast?lon=${a.center[0]}&lat=${a.center[1]}`);
+      if (!r.ok) throw new Error((await r.json()).detail);
+      const fc = await r.json();
+      if (!state.area || state.area.id !== id) return;
+      const cms = fc.member_peaks.map((p) => p.cm).sort((x, y) => x - y), n = cms.length;
+      const likely = cms[Math.floor(n / 2)], worst = cms[Math.min(n - 1, Math.floor(0.9 * n))];
+      const likelyDate = fc.member_peaks.slice().sort((x, y) => Math.abs(x.cm - likely) - Math.abs(y.cm - likely))[0].date;
+      $("sfc-days").textContent = fc.days;
+      const chance = (cm) => fc.member_peaks.filter((p) => p.cm >= cm).length / n;
+      const probs = rec && rec.snowy ? ["2", "10", "100"].map((T) => ({ T, p: chance(rec.return_levels[T]) })) : [];
+      $("sfc-probs").innerHTML = probs.map((x) => `<div class="prob ${x.p >= 0.2 ? "hot" : ""}"><span>${pct(x.p)}</span><small>chance of a ${x.T}-year snowfall</small></div>`).join("");
+      const p2 = probs.length ? probs[0].p : 0, p10 = probs.length ? probs[1].p : 0, badge = $("sfc-badge");
+      if (p10 >= 0.3) { badge.className = "badge severe"; badge.textContent = "Heavy snow likely"; }
+      else if (p2 >= 0.2 || likely >= 10) { badge.className = "badge moderate"; badge.textContent = "Snow expected"; }
+      else if (worst >= 2) { badge.className = "badge common"; badge.textContent = "Light snow possible"; }
+      else { badge.className = "badge common"; badge.textContent = "No snow"; }
+      $("sfc-title").textContent = worst < 2 ? "No significant snow in the forecast" : `Most likely ${fmt(likely, 0)} cm, worst case ${fmt(worst, 0)} cm`;
+      $("sfc-text").innerHTML = worst < 2 ? "" : `Wettest 3 days most likely around ${niceDate(likelyDate)}: <strong>${fmt(likely, 0)} cm</strong> of fresh snow (${snowWord(likely)} snowfall). In the worst 10% of forecasts: ${fmt(worst, 0)} cm.`;
+      const acts = $("sfc-actions"); acts.innerHTML = "";
+      if (worst >= 1) for (const [label, v] of [["Show likely snow", likely], ["Show worst case", worst]]) {
+        const b = document.createElement("button"); b.type = "button"; b.className = "chip";
+        b.innerHTML = `${label} <small>${fmt(v, 0)} cm</small>`; b.onclick = () => { state.snowCm = v; $("snow").value = v; update(); };
+        acts.append(b);
+      }
+      $("sfc-src").textContent = `${fc.members}-member ${fc.source}, issued ${niceDate(fc.issued)}.`;
+      box.hidden = false;
+    } catch { /* forecast optional */ }
+  }
+
+  function snowInspector(node, cell) {
+    const i = cell.i, d = snowDepth(i), sl = state.slope[i];
+    node.querySelector("dl").innerHTML = `<dt>Ground elevation</dt><dd>${fmt(state.elev[i])} m</dd><dt>Slope</dt><dd>${fmt(sl, 0)}°</dd>
+      <dt>Fresh snow in this scenario</dt><dd>${d >= 0.02 ? `${fmt(d * 100, 0)} cm` : "none"}</dd><dt>Snowline</dt><dd>${Math.round(state.snowline).toLocaleString()} m</dd>`;
+    let say;
+    if (d < 0.02) say = state.elev[i] < state.snowline - SNOW_BAND ? `Below the snowline: precipitation falls as rain here. Snow would need the snowline to drop below ${Math.round(state.elev[i] + SNOW_BAND).toLocaleString()} m.` : "No fresh snow in this scenario.";
+    else if (isAvalanche(i, d)) say = `<strong>Avalanche-prone:</strong> a ${fmt(sl, 0)}° slope with ${fmt(d * 100, 0)} cm of fresh snow. Slopes of 30–45° release most avalanches; keep clear after heavy snowfall.`;
+    else say = `About <strong>${fmt(d * 100, 0)} cm</strong> of fresh snow${d >= 0.3 ? ", enough to block ordinary roads" : d >= 0.15 ? ", difficult for vehicles without chains" : ""}.`;
+    node.querySelector("[data-k=say]").innerHTML = say;
+    node.querySelector(".sar-btn").remove();
+    return node;
+  }
+
   // ---------------------------------------------------------------- drawing
   const depthLUT = (() => {   // 0 → 6 m, light → deep blue
     const lut = new Uint32Array(256);
@@ -489,6 +675,16 @@
   function drawWater() {
     const { occ, n } = state, mode = state.mode;
     if (mode === "none") return paint("water", () => {});
+    if (snowMode()) {
+      const aval = $("t-aval").checked;
+      return paint("water", (px) => {
+        for (let i = 0; i < n; i++) {
+          const d = snowDepth(i);
+          if (d < 0.02) continue;
+          px[i] = aval && isAvalanche(i, d) ? C_AVAL : snowLUT[Math.min(255, (d / 1.5) * 255) | 0];
+        }
+      });
+    }
     paint("water", (px) => {
       for (let i = 0; i < n; i++) {
         if (!isWet(i)) continue;
@@ -516,8 +712,11 @@
     });
   }
   function rainDepth(i) { const b = state.basin[i]; return b ? Math.max(0, state.pond[i] - state.drawdown[b]) : 0; }
-  function totalDepth(i) { return Math.max(riverWet(i) ? depthAt(i) : 0, rainDepth(i)); }
-  const isWet = (i) => riverWet(i) || rainDepth(i) > 0.02;
+  function floodDepth(i) { return Math.max(riverWet(i) ? depthAt(i) : 0, rainDepth(i)); }
+  const floodWet = (i) => riverWet(i) || rainDepth(i) > 0.02;
+  const snowMode = () => state.hazard === "snow";
+  function totalDepth(i) { return snowMode() ? snowDepth(i) : floodDepth(i); }
+  const isWet = (i) => (snowMode() ? snowDepth(i) >= 0.02 : floodWet(i));
 
   // ---------------------------------------------------------------- rain ponding in hollows
   // Each hollow (filled depression) collects runoff C·R from its whole catchment and fills from the
@@ -566,14 +765,15 @@
     const pop = state.people;
     for (let i = 0; i < n; i++) {
       if (occ[i] >= PERMANENT || !isWet(i)) continue;
-      flooded++; if (occ[i] > 0) recur++; if (totalDepth(i) > 1.5) deep++;
+      flooded++; if (occ[i] > 0) recur++;
+      if (snowMode() ? isAvalanche(i, snowDepth(i)) : totalDepth(i) > 1.5) deep++;
       if (pop) people += pop[i];
     }
     const km2 = (state.area.grid.cell_m ** 2) / 1e6;
     let bld = null;
     if (state.bCells) {   // pairs: [lowest cell, hollow cell] per building
       bld = 0; const c = state.bCells;
-      for (let k = 0; k < c.length; k += 2) if (riverWet(c[k]) || rainDepth(c[k + 1]) > BLD_MIN_DEPTH) bld++;
+      for (let k = 0; k < c.length; k += 2) if (snowMode() ? snowDepth(c[k]) > BLD_MIN_DEPTH : riverWet(c[k]) || rainDepth(c[k + 1]) > BLD_MIN_DEPTH) bld++;
     }
     return { flooded: flooded * km2, recur: recur * km2, fresh: (flooded - recur) * km2, deep: deep * km2, share: flooded ? recur / flooded : 0, bld, people: pop ? people : null };
   }
@@ -588,6 +788,10 @@
     renderRiverNote();
     $("rain-num").textContent = fmt(state.rain, 0);
     for (const b of $("rain-chips").children) b.classList.toggle("on", Math.abs(+b.dataset.mm - state.rain) < 0.6);
+    $("snow-num").textContent = fmt(state.snowCm, 0);
+    $("snowline-num").textContent = Math.round(state.snowline).toLocaleString();
+    for (const b of $("snow-chips").children) b.classList.toggle("on", Math.abs(+b.dataset.cm - state.snowCm) < 0.6);
+    for (const b of $("snowline-chips").children) b.classList.toggle("on", Math.abs(+b.dataset.z - state.snowline) < 6);
     drawWater();
     updateBuildingsPaint();
     updatePanel();
@@ -643,6 +847,7 @@
     $("verdict-title").textContent = title;
     $("verdict-text").innerHTML = text;
     renderRain();
+    renderSnow();
     renderLegend();
   }
 
@@ -654,6 +859,13 @@
   function renderLegend() {
     const L = $("legend");
     let html = "";
+    if (snowMode()) {
+      if (state.mode !== "none") html += `<div class="eyebrow">Fresh snow depth</div><div class="ramp" style="background:linear-gradient(90deg,rgb(200,220,240),rgb(232,240,250),rgb(255,255,255))"></div><div class="ends"><span>2 cm</span><span>75 cm</span><span>1.5 m+</span></div>`;
+      if ($("t-aval").checked) html += `<div class="row" style="margin-top:6px"><i class="sw" style="background:rgb(255,120,40)"></i>Avalanche-prone: 30–45° slope, ≥ 30 cm snow</div>`;
+      if ($("t-bld").checked && state.buildings) html += `<div class="eyebrow" style="margin-top:10px">Buildings</div><div class="row"><i class="sw" style="background:#e8e4dc"></i>Clear</div><div class="row"><i class="sw" style="background:#5aa8ff"></i>Snowed in (≥ 15 cm)</div>`;
+      L.innerHTML = html || "<small>No overlays shown</small>";
+      return;
+    }
     if (state.mode === "depth") html += `<div class="eyebrow">Water depth</div><div class="ramp" style="background:linear-gradient(90deg,rgb(170,225,255),rgb(90,180,245),rgb(35,110,215),rgb(12,35,120))"></div><div class="ends"><span>0 m</span><span>3 m</span><span>6 m+</span></div>`;
     if (state.mode === "novelty") html += `<div class="eyebrow">Simulated flood</div><div class="row"><i class="sw recur"></i>Flooded before (1984–2021)</div><div class="row"><i class="sw new"></i>Never seen wet: new flooding</div>`;
     if ($("t-hist").checked) html += `<div class="eyebrow" style="margin-top:10px">Water record 1984–2021</div><div class="ramp" style="background:linear-gradient(90deg,rgb(255,236,140),rgb(250,150,80),rgb(200,60,120),rgb(90,30,140))"></div><div class="ends"><span>rarely wet</span><span>always</span></div>`;
@@ -754,6 +966,7 @@
         }
         f.properties.hand = h;
         f.properties.r = low >= 0 ? state.river[low] : 0;
+        f.properties.e = low >= 0 ? state.elev[low] : -9999;
         f.properties.b = pondCell >= 0 ? state.basin[pondCell] : 0;
         f.properties.p = pondCell >= 0 ? state.pond[pondCell] : 0;
         if (low >= 0) cells.push(low, pondCell >= 0 ? pondCell : low);
@@ -769,6 +982,15 @@
   }
   function updateBuildingsPaint() {
     if (!map.getLayer("bld")) return;
+    if (snowMode()) {   // same snow model as snowDepth(), evaluated per building from its ground elevation
+      const S = state.snowCm / 100, Z = state.snowline, e = ["get", "e"];
+      const band = ["max", 0, ["min", 1, ["/", ["-", e, Z - SNOW_BAND], 2 * SNOW_BAND]]];
+      const oro = ["max", 0.3, ["min", 2.5, ["+", 1, ["*", OROGRAPHIC, ["/", ["-", e, state.snowRef], 1000]]]]];
+      const depth = ["*", S, ["*", band, oro]];
+      map.setPaintProperty("bld", "fill-extrusion-color", state.mode === "none" ? "#e8e4dc" : ["case", [">", depth, BLD_MIN_DEPTH],
+        ["interpolate", ["linear"], depth, 0.15, "#9fd0ff", 0.6, "#5aa8ff", 1.5, "#1f6fd1"], "#e8e4dc"]);
+      return;
+    }
     const s = state.stage;
     const sr = ["at", ["get", "r"], ["literal", Array.from(state.riverStages)]];
     const river = ["case", ["<", ["get", "hand"], sr], ["-", sr, ["get", "hand"]], -1];
@@ -811,6 +1033,7 @@
   function inspector(cell, lon, lat) {
     const node = $("tpl-inspect").content.firstElementChild.cloneNode(true);
     const set = (k, v) => (node.querySelector(`[data-k=${k}]`).innerHTML = v);
+    if (snowMode()) return snowInspector(node, cell, lon, lat);
     const h = state.hand[cell.i], o = state.occ[cell.i], s = state.stage;
     set("elev", `${fmt(state.elev[cell.i])} m`);
     set("hand", h >= UNKNOWN ? "outside model" : `${fmt(h * state.fac[cell.i])} m`);
@@ -868,6 +1091,7 @@
     const q = stageToQ(state.stage), T = returnPeriod(q), Tr = state.rain > 0 ? rainT(state.rain) : null;
     return { place: state.place, center: state.area.center.join(","), stage_m: +state.stage.toFixed(2), river_flow_m3s: q == null ? null : Math.round(q),
       river_return_period_yr: T == null || !isFinite(T) ? null : +T.toFixed(1), rain_mm_3day: Math.round(state.rain), rain_return_period_yr: Tr == null || !isFinite(Tr) ? null : +Tr.toFixed(1),
+      hazard: state.hazard, snow_cm_3day: snowMode() ? Math.round(state.snowCm) : null, snowline_m: snowMode() ? Math.round(state.snowline) : null,
       generated: new Date().toISOString() };
   }
   async function exportFile(format) {
@@ -905,11 +1129,11 @@
 .sub{color:#555;margin:2px 0 16px}img{width:100%;border-radius:8px;border:1px solid #ccc}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
 .k{border:1px solid #ddd;border-radius:8px;padding:8px 10px}.k b{display:block;font-size:20px}h2{font-size:15px;margin:18px 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px}
 small{color:#666}.fac-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}@media print{body{margin:0}}</style></head><body>
-<h1><img src="${location.origin}/static/img/logo.svg" alt="" width="34" height="34" style="vertical-align:-8px;margin-right:8px">Flood scenario: ${escapeHtml(state.place)}</h1>
+<h1><img src="${location.origin}/static/img/logo.svg" alt="" width="34" height="34" style="vertical-align:-8px;margin-right:8px">${snowMode() ? "Snow" : "Flood"} scenario: ${escapeHtml(state.place)}</h1>
 <div class="sub">${a.center[1].toFixed(4)}, ${a.center[0].toFixed(4)} · ${a.size_km} km area · generated ${new Date().toLocaleString()}</div>
 ${img ? `<img src="${img}" alt="3D map of the scenario">` : ""}
 <h2>Scenario</h2>
-<p>River <b>${fmt(state.stage)} m</b> above normal${m.river_flow_m3s != null ? ` (≈${m.river_flow_m3s.toLocaleString()} m³/s, ${tText(returnPeriod(stageToQ(state.stage)))})` : ""}${state.rain > 0 ? `, plus <b>${fmt(state.rain, 0)} mm</b> of rain in 3 days (${rainWord(state.rain)} storm)` : ""}.</p>
+${snowMode() ? `<p><b>${fmt(state.snowCm, 0)} cm</b> of fresh snow in 3 days at ${Math.round(state.snowRef)} m (${snowWord(state.snowCm)} snowfall), snowline at <b>${Math.round(state.snowline)} m</b>. ${escapeHtml(txt("snow-title"))}: ${escapeHtml(txt("snow-text"))}</p>` : ""}<p ${snowMode() ? 'hidden' : ''}>River <b>${fmt(state.stage)} m</b> above normal${m.river_flow_m3s != null ? ` (≈${m.river_flow_m3s.toLocaleString()} m³/s, ${tText(returnPeriod(stageToQ(state.stage)))})` : ""}${state.rain > 0 ? `, plus <b>${fmt(state.rain, 0)} mm</b> of rain in 3 days (${rainWord(state.rain)} storm)` : ""}.</p>
 <div class="grid"><div class="k"><b>${fmt(st.flooded, 2)} km²</b>flooded</div><div class="k"><b>${st.people == null ? "n/a" : roundPeople(st.people)}</b>people in flooded areas</div>
 <div class="k"><b>${st.bld == null ? "n/a" : st.bld.toLocaleString()}</b>buildings reached</div><div class="k"><b>${fmt(st.deep, 2)} km²</b>deeper than 1.5 m</div>
 <div class="k"><b>${txt("s-road")} km</b>road under water</div><div class="k"><b>${txt("s-fac")}</b>critical places reached</div></div>
@@ -950,6 +1174,21 @@ ${$("forecast").hidden ? "" : `<h2>Forecast</h2><p><b>${escapeHtml(txt("fc-title
     vis("hist", $("t-hist").checked); vis("bld", $("t-bld").checked); vis("streams", $("t-streams").checked);
     vis("fac", $("t-fac").checked); vis("roads-wet", $("t-fac").checked);
   }
+  for (const b of document.querySelectorAll(".hz-btn")) b.onclick = () => setHazard(b.dataset.hazard);
+  $("t-aval").addEventListener("change", () => { drawWater(); renderLegend(); });
+  $("snow").addEventListener("input", () => { state.playing = false; state.snowCm = +$("snow").value; update(); });
+  $("snowline").addEventListener("input", () => { state.snowline = +$("snowline").value; update(); });
+  $("snow-play").onclick = () => {
+    const target = state.snowCm > 0.5 ? state.snowCm : +$("snow").max / 2, t0 = performance.now(), ms = 4000;
+    state.snowCm = 0; state.playing = true;
+    const step = (now) => {
+      if (!state.playing) return;
+      const f = Math.min(1, (now - t0) / ms);
+      state.snowCm = target * f; $("snow").value = state.snowCm; update();
+      if (f < 1) requestAnimationFrame(step); else state.playing = false;
+    };
+    requestAnimationFrame(step);
+  };
   $("exag").addEventListener("input", () => {
     $("exag-val").textContent = $("exag").value;
     if (map.getTerrain()) map.setTerrain({ source: "dem", exaggeration: +$("exag").value });
@@ -964,6 +1203,7 @@ ${$("forecast").hidden ? "" : `<h2>Forecast</h2><p><b>${escapeHtml(txt("fc-title
       <li><strong>How big floods have been.</strong> ${d ? `Daily river flow ${d.period[0].slice(0, 4)}–${d.period[1].slice(0, 4)} comes from the Copernicus GloFAS v4 reanalysis, taken at the grid cell ${fmt(d.station.lat, 3)}, ${fmt(d.station.lon, 3)}. Annual peaks are fitted with a Gumbel distribution to give return periods.` : "No GloFAS river-flow record could be matched here."}</li>
       <li><strong>Linking level to flow.</strong> ${c.calibrated ? `Satellite-observed wet ground implies the largest 1984–2021 flood reached about ${fmt(c.stage_m)} m (${c.method}).${a.rating ? ` That level is tied to the largest flow of the period (${fmt(a.rating.q_ref, 0)} m³/s), and other flows follow a Manning rating curve, h ∝ (Q − Q<sub>normal</sub>)<sup>0.6</sup>.` : ""}` : c.reason} Return periods are therefore approximate.</li>
       <li><strong>Radar anomalies (optional).</strong> With Google Earth Engine connected, clicking a spot scores every Sentinel-1 VH pass against that pixel's TCEV distribution, following Ta et al. (2026). This flags past flood-like events directly.</li>
-      <li><strong>Limits.</strong> SRTM-era terrain includes some trees and roofs. Rivers wider than the model window, tidal or coastal surge, flash-flood timing and flood defences are not modelled. Use this for exploration, not for emergency or insurance decisions.</li></ul>`;
+      <li><strong>Limits.</strong> SRTM-era terrain includes some trees and roofs. Rivers wider than the model window, tidal or coastal surge, flash-flood timing and flood defences are not modelled. Use this for exploration, not for emergency or insurance decisions.</li>
+      <li><strong>Snow mode.</strong> ERA5 daily snowfall since 1940 gives each winter's largest 3-day fresh-snow total, fitted with a Gumbel distribution that allows for snow-free winters. The snowfall falls above the chosen snowline, with a ±100 m rain/snow mixing band, and increases by 50% per 1,000 m above the record's reference elevation. The default snowline comes from the temperature during this place's ten biggest storms (1 °C level, 6.5 °C/km lapse rate). Slopes of 30–45° with at least 30 cm of fresh snow are marked avalanche-prone. Wind drifting, melt and snowpack layering are not modelled.</li></ul>`;
   }
 })();

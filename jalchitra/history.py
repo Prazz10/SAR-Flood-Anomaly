@@ -338,3 +338,106 @@ def rain_forecast(lon: float, lat: float) -> dict | None:
         return None
     return {"source": "ECMWF IFS 0.25° ensemble via Open-Meteo", "issued": t[0], "days": len(t),
             "members": len(peaks), "window_days": RAIN_WINDOW_DAYS, "member_peaks": peaks}
+
+
+# ---------------------------------------------------------------- snow
+SNOW_WINDOW_DAYS = 3
+LAPSE_RATE = 0.0065        # °C per metre
+SNOW_RAIN_THRESHOLD = 1.0  # °C: below this mean temperature precipitation falls mostly as snow
+
+
+def _mixed_gumbel_level(T: float, p_snow: float, loc: float, scale: float) -> float:
+    """Return level for a mixed distribution: some years have no snow at all (probability 1 − p)."""
+    F = 1 - 1 / T
+    G = (F - (1 - p_snow)) / p_snow if p_snow > 0 else 0
+    if G <= 0:
+        return 0.0
+    return max(0.0, loc - scale * math.log(-math.log(G)))
+
+
+def snow_record(lon: float, lat: float) -> dict | None:
+    """
+    ERA5 daily snowfall since 1940 at the place: the largest 3-day fresh-snow total of every winter, a Gumbel fit
+    (mixed with snow-free winters), and the typical snowline during big storms from the temperature on those days.
+    Winters are counted July–June in the northern hemisphere so a December–February season stays together.
+    """
+    end = (date.today() - timedelta(days=7)).isoformat()
+    q = urllib.parse.urlencode({"latitude": f"{lat:.3f}", "longitude": f"{lon:.3f}", "start_date": "1940-01-01",
+                                "end_date": end, "daily": "snowfall_sum,temperature_2m_mean", "timezone": "UTC"})
+    try:
+        d = _get_json(f"{ERA5_URL}?{q}", f"era5snow_{lat:.2f}_{lon:.2f}_{end[:7]}.json",
+                      stale_glob=f"era5snow_{lat:.2f}_{lon:.2f}_*.json")
+    except Exception as e:
+        print(f"[history] snow record unavailable: {e}")
+        return None
+    t = d["daily"]["time"]
+    snow = np.array([np.nan if x is None else x for x in d["daily"]["snowfall_sum"]], dtype=float)  # cm
+    temp = np.array([np.nan if x is None else x for x in d["daily"]["temperature_2m_mean"]], dtype=float)
+    roll = _rolling_sum(snow, SNOW_WINDOW_DAYS)
+    days = np.array(t, dtype="datetime64[D]")
+    shifted = days - np.timedelta64(181, "D") if lat >= 0 else days
+    winter = shifted.astype("datetime64[Y]").astype(int) + 1970
+    peaks = []
+    for y in np.unique(winter):
+        m = (winter == y) & np.isfinite(roll)
+        if m.sum() < 330:
+            continue
+        i = np.flatnonzero(m)[np.nanargmax(roll[m])]
+        label = f"{y}–{str(y + 1)[2:]}" if lat >= 0 else str(y)
+        peaks.append({"year": int(y), "label": label, "date": t[i], "cm": round(float(roll[i]), 1)})
+    if len(peaks) < 20:
+        return None
+    vals = np.array([p["cm"] for p in peaks])
+    snowy = vals >= 1.0
+    p_snow = float(snowy.mean())
+    if p_snow < 0.05:
+        return {"snowy": False, "elevation_m": d.get("elevation"), "winters": len(peaks),
+                "snow_winters": int(snowy.sum()), "period": [t[0], t[-1]]}
+    loc, scale = gumbel_lmoments(vals[snowy]) if snowy.sum() >= 5 else (float(vals[snowy].mean()), 1.0)
+    # snowline in big storms: mean temperature on the days of the 10 largest storms, lapsed to the 1 °C level
+    big = sorted(peaks, key=lambda p: -p["cm"])[:10]
+    idx = {s: k for k, s in enumerate(t)}
+    temps = [np.nanmean(temp[max(0, idx[p["date"]] - 2): idx[p["date"]] + 1]) for p in big if p["cm"] > 0]
+    elev = float(d.get("elevation") or 0.0)
+    t_storm = float(np.nanmean(temps)) if temps else 0.0
+    snowline = elev + (t_storm - SNOW_RAIN_THRESHOLD) / LAPSE_RATE
+    return {
+        "snowy": True,
+        "source": "ERA5 reanalysis via Open-Meteo (≈25 km; snowfall as fresh-snow depth)",
+        "window_days": SNOW_WINDOW_DAYS,
+        "period": [t[0], t[-1]],
+        "elevation_m": elev,
+        "p_snow_winter": round(p_snow, 3),
+        "gumbel": {"loc": loc, "scale": scale},
+        "annual_peaks": peaks,
+        "return_levels": {str(T): round(_mixed_gumbel_level(T, p_snow, loc, scale), 1) for T in (2, 5, 10, 25, 50, 100)},
+        "storm_temperature_c": round(t_storm, 1),
+        "storm_snowline_m": round(snowline),
+    }
+
+
+def snow_forecast(lon: float, lat: float) -> dict | None:
+    """ECMWF IFS 0.25° ensemble: each member's largest 3-day snowfall in the next 15 days."""
+    now = datetime.now(timezone.utc)
+    q = urllib.parse.urlencode({"latitude": f"{lat:.3f}", "longitude": f"{lon:.3f}", "daily": "snowfall_sum",
+                                "models": "ecmwf_ifs025", "forecast_days": 15, "timezone": "UTC"})
+    try:
+        d = _get_json(f"{RAIN_ENSEMBLE_URL}?{q}", f"snowfc_{lat:.2f}_{lon:.2f}_{now:%Y%m%d}{now.hour // 6}.json",
+                      stale_glob=f"snowfc_{lat:.2f}_{lon:.2f}_*.json")
+    except Exception as e:
+        print(f"[history] snow forecast unavailable: {e}")
+        return None
+    daily = d["daily"]
+    t = daily["time"]
+    peaks = []
+    for k in [k for k in daily if k.startswith("snowfall_sum")]:
+        v = np.array([np.nan if x is None else x for x in daily[k]], dtype=float)
+        if not np.isfinite(v).any():
+            continue
+        roll = _rolling_sum(v, SNOW_WINDOW_DAYS)
+        i = int(np.nanargmax(roll))
+        peaks.append({"cm": round(float(roll[i]), 1), "date": t[i]})
+    if not peaks:
+        return None
+    return {"source": "ECMWF IFS 0.25° ensemble via Open-Meteo", "issued": t[0], "days": len(t),
+            "members": len(peaks), "window_days": SNOW_WINDOW_DAYS, "elevation_m": d.get("elevation"), "member_peaks": peaks}

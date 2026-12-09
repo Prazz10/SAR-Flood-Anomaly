@@ -174,3 +174,11 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 10px 0; }
 .brand-hi { font-weight: 500; color: var(--muted); font-size: 13px; }
 .logo-img { width: 26px; height: 26px; display: block; }
 .welcome-logo { float: right; width: 64px; height: 64px; margin: 0 0 8px 12px; }
+
+/* hazard switch */
+.hazard { display: flex; background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
+.hz-btn { border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; padding: 5px 11px; border-radius: 999px; cursor: pointer; }
+.hz-btn.on { background: var(--accent); color: #04121f; font-weight: 600; }
+body:not([data-hazard="snow"]) .hz-snow { display: none !important; }
+body[data-hazard="snow"] .hz-flood { display: none !important; }
+.stage-val.small-val { font-size: 24px; }

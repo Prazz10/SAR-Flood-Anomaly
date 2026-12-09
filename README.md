@@ -31,6 +31,20 @@ What else is on the panel:
 The Sentinel-1 SAR / TCEV anomaly method of Ta et al. (2026), which this repo started as a reproduction of,
 is kept as the point-level radar history ("flood-like radar anomalies at this spot since 2015").
 
+## ❄ Snow mode (branch `feat/snow`)
+
+Switch the top bar from **💧 Flood** to **❄ Snow** to paint fresh snow onto the 3D mountains:
+
+* **Snowfall slider:** a 3-day fresh-snow total at the place's reference elevation. Chips give the 2-, 10- and 100-year snowfall and the record winter.
+* **Snowline slider:** rain below, snow above. The default is the typical snowline in this place's ten biggest storms, from ERA5 temperatures.
+* **Avalanche-prone slopes** (30–45° with ≥ 30 cm of fresh snow) are shown in orange.
+* **Impacts:** km² under snow, people in snowed-in areas, buildings snowed in, km of road under snow, and critical places cut off.
+* **Has it happened before?** ERA5 snowfall since 1940 gives the winters that had a storm this big (e.g. Gulmarg: 71 cm in 3 days happened in 10 of 86 winters, most recently Jan 2017).
+* **Forecast:** a 51-member ECMWF ensemble gives the chance of a 2/10/100-year snowfall in the next 15 days.
+* Presets: Gulmarg, Manali and Shimla. It works for any mountain, and places where it never snows are reported as such.
+
+![Snow mode at Manali](docs/img/snow_manali.jpg)
+
 ## Run it
 
 ```bash

@@ -6,7 +6,7 @@
   <title>Jalchitra · जलचित्र</title>
   <link rel="stylesheet" href="/static/vendor/maplibre-gl.css?v=5.24.0">
   <link rel="icon" type="image/svg+xml" href="/static/img/logo.svg">
-  <link rel="stylesheet" href="/static/app.css?v=21">
+  <link rel="stylesheet" href="/static/app.css?v=31">
 </head>
 <body>
   <div id="map"></div>
@@ -18,10 +18,14 @@
       <input id="q" type="search" placeholder="Search a town, river or address…" aria-label="Search place">
       <ul id="results" hidden></ul>
     </form>
+    <div class="hazard" role="radiogroup" aria-label="Hazard">
+      <button type="button" class="hz-btn on" data-hazard="flood" role="radio" aria-checked="true">💧 Flood</button>
+      <button type="button" class="hz-btn" data-hazard="snow" role="radio" aria-checked="false">❄ Snow</button>
+    </div>
     <div class="places">
       <button id="places-btn" class="chip" type="button" aria-haspopup="true" aria-expanded="false">Places ▾</button>
       <div id="places-menu" class="menu" hidden>
-        <div class="eyebrow">Documented floods</div>
+        <div class="eyebrow">Documented floods &amp; snowy places</div>
         <div id="menu-presets" class="menu-list"></div>
         <div class="eyebrow" style="margin-top:10px">Saved places · 30-day forecast</div>
         <div id="menu-saved" class="menu-list"><small>None yet. Use ☆ Save on a modelled place.</small></div>
@@ -67,7 +71,41 @@
     </div>
 
     <div class="panel-body">
-      <section class="block forecast" id="forecast" hidden>
+      <section class="block forecast hz-snow" id="snow-forecast" hidden>
+        <div class="eyebrow">Snow forecast · next <span id="sfc-days">15</span> days</div>
+        <div class="verdict-head"><span id="sfc-badge" class="badge">–</span><strong id="sfc-title">–</strong></div>
+        <p id="sfc-text"></p>
+        <div class="probs" id="sfc-probs"></div>
+        <div class="chips small" id="sfc-actions"></div>
+        <small id="sfc-src"></small>
+      </section>
+
+      <section class="block hz-snow">
+        <div class="eyebrow">Fresh snow · 3-day total at <span id="snow-ref">–</span> m</div>
+        <div class="stage-row">
+          <button id="snow-play" class="play" title="Animate the snowfall" aria-label="Animate the snowfall">▶</button>
+          <div class="stage-val"><span id="snow-num">0</span><small> cm</small></div>
+          <div id="snow-rp" class="rp"></div>
+        </div>
+        <input id="snow" type="range" min="0" max="120" step="1" value="0" aria-label="Three-day fresh snowfall in centimetres">
+        <div class="chips small" id="snow-chips"></div>
+        <div class="eyebrow" style="margin-top:12px">Snowline (rain below, snow above)</div>
+        <div class="stage-row">
+          <div class="stage-val small-val"><span id="snowline-num">0</span><small> m</small></div>
+          <div id="snowline-note" class="rp"></div>
+        </div>
+        <input id="snowline" type="range" min="0" max="5000" step="10" value="0" aria-label="Snowline elevation in metres">
+        <div class="chips small" id="snowline-chips"></div>
+      </section>
+
+      <section class="block verdict hz-snow" id="snow-verdict">
+        <div class="eyebrow">Has this happened before?</div>
+        <div class="verdict-head"><span id="snow-badge" class="badge">–</span><strong id="snow-title">–</strong></div>
+        <p id="snow-text"></p>
+        <div id="snow-years" class="years"></div>
+      </section>
+
+      <section class="block forecast hz-flood" id="forecast" hidden>
         <div class="eyebrow">Forecast · next <span id="fc-days">30</span> days</div>
         <div class="verdict-head"><span id="fc-badge" class="badge">–</span><strong id="fc-title">–</strong></div>
         <p id="fc-text"></p>
@@ -78,7 +116,7 @@
         <small id="fc-src"></small>
       </section>
 
-      <section class="block">
+      <section class="block hz-flood">
         <div class="eyebrow">Water level above normal river level</div>
         <div class="stage-row">
           <button id="play" class="play" title="Animate water rising" aria-label="Animate water rising">▶</button>
@@ -90,7 +128,7 @@
         <p id="river-note" class="note"></p>
       </section>
 
-      <section class="block">
+      <section class="block hz-flood">
         <div class="eyebrow">Rain falling on the area · 3-day total</div>
         <div class="stage-row">
           <div class="stage-val"><span id="rain-num">0</span><small> mm</small></div>
@@ -102,16 +140,16 @@
       </section>
 
       <section class="block impact">
-        <div class="stat"><span id="s-area">–</span><small>km² flooded</small></div>
-        <div class="stat"><span id="s-people">–</span><small>people in flooded areas</small></div>
-        <div class="stat"><span id="s-bld">–</span><small>buildings reached</small></div>
-        <div class="stat"><span id="s-deep">–</span><small>km² deeper than 1.5 m</small></div>
-        <div class="stat"><span id="s-road">–</span><small>km of road under water</small></div>
+        <div class="stat"><span id="s-area">–</span><small id="l-area">km² flooded</small></div>
+        <div class="stat"><span id="s-people">–</span><small id="l-people">people in flooded areas</small></div>
+        <div class="stat"><span id="s-bld">–</span><small id="l-bld">buildings reached</small></div>
+        <div class="stat"><span id="s-deep">–</span><small id="l-deep">km² deeper than 1.5 m</small></div>
+        <div class="stat"><span id="s-road">–</span><small id="l-road">km of road under water</small></div>
         <div class="stat"><span id="s-fac">–</span><small>critical places reached</small></div>
         <div id="fac-list" class="fac-list"></div>
       </section>
 
-      <section class="block verdict" id="verdict">
+      <section class="block verdict hz-flood" id="verdict">
         <div class="eyebrow">Has this happened before?</div>
         <div class="verdict-head"><span id="sev-badge" class="badge">–</span><strong id="verdict-title">–</strong></div>
         <p id="verdict-text"></p>
@@ -135,12 +173,13 @@
       <section class="block">
         <div class="eyebrow">Show on map</div>
         <div class="toggles">
-          <label><input type="radio" name="wmode" value="depth" checked> Water depth</label>
-          <label><input type="radio" name="wmode" value="novelty"> Before vs. never</label>
-          <label><input type="radio" name="wmode" value="none"> No water</label>
-          <label><input type="checkbox" id="t-hist"> 1984–2021 water record</label>
+          <label><input type="radio" name="wmode" value="depth" checked> <span class="hz-flood">Water depth</span><span class="hz-snow">Snow depth</span></label>
+          <label class="hz-flood"><input type="radio" name="wmode" value="novelty"> Before vs. never</label>
+          <label class="hz-snow"><input type="checkbox" id="t-aval" checked> Avalanche slopes</label>
+          <label><input type="radio" name="wmode" value="none"> <span class="hz-flood">No water</span><span class="hz-snow">No snow</span></label>
+          <label class="hz-flood"><input type="checkbox" id="t-hist"> 1984–2021 water record</label>
           <label><input type="checkbox" id="t-bld" checked> 3D buildings</label>
-          <label><input type="checkbox" id="t-streams"> Stream network</label>
+          <label class="hz-flood"><input type="checkbox" id="t-streams"> Stream network</label>
           <label><input type="checkbox" id="t-fac" checked> Facilities &amp; roads</label>
         </div>
         <label class="exag">Terrain height ×<span id="exag-val">1.5</span>
@@ -174,6 +213,6 @@
   </template>
 
   <script src="/static/vendor/maplibre-gl.js?v=5.24.0"></script>
-  <script src="/static/app.js?v=21"></script>
+  <script src="/static/app.js?v=31"></script>
 </body>
 </html>

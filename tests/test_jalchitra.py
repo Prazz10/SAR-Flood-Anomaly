@@ -202,3 +202,38 @@ def test_alert_watchlist_roundtrip(tmp_path, monkeypatch):
     assert len(alerts.load_places()) == 1
     alerts.remove_place(p["id"])
     assert alerts.load_places() == []
+
+
+# ---------------------------------------------------------------- snow
+def test_mixed_gumbel_handles_snow_free_winters():
+    # half the winters have no snow: the 2-year level must be zero, rarer levels positive and increasing
+    assert history._mixed_gumbel_level(2, 0.5, 20.0, 5.0) == 0.0
+    l10, l100 = history._mixed_gumbel_level(10, 0.5, 20.0, 5.0), history._mixed_gumbel_level(100, 0.5, 20.0, 5.0)
+    assert 0 < l10 < l100
+
+
+def test_snow_record_winters_and_snowline(monkeypatch):
+    rng = np.random.default_rng(5)
+    days = np.arange(np.datetime64("1950-07-01"), np.datetime64("2000-07-01"))
+    month = (days.astype("datetime64[M]").astype(int) % 12) + 1
+    winter = np.isin(month, [12, 1, 2])
+    snow = np.where(winter & (rng.random(len(days)) < 0.15), rng.gamma(2.0, 6.0, len(days)), 0.0).round(1)
+    temp = np.where(winter, -3.0, 12.0)
+    fake = {"elevation": 2500.0, "daily": {"time": [str(d) for d in days], "snowfall_sum": snow.tolist(),
+                                           "temperature_2m_mean": temp.tolist()}}
+    monkeypatch.setattr(history, "_get_json", lambda *a, **k: fake)
+    rec = history.snow_record(77.0, 32.0)
+    assert rec["snowy"] and len(rec["annual_peaks"]) == 50
+    assert rec["annual_peaks"][0]["label"] == "1950–51"          # Dec–Feb kept in one winter
+    lv = rec["return_levels"]
+    assert lv["2"] < lv["10"] < lv["100"]
+    # storms at −3 °C: the 1 °C snow level sits (1 − (−3)) / 0.0065 ≈ 615 m below the reference
+    assert rec["storm_snowline_m"] == pytest.approx(2500 - 4 / 0.0065, abs=5)
+
+
+def test_snow_record_reports_no_snow_climate(monkeypatch):
+    days = np.arange(np.datetime64("1950-01-01"), np.datetime64("1990-01-01"))
+    fake = {"elevation": 20.0, "daily": {"time": [str(d) for d in days], "snowfall_sum": [0.0] * len(days),
+                                         "temperature_2m_mean": [27.0] * len(days)}}
+    monkeypatch.setattr(history, "_get_json", lambda *a, **k: fake)
+    assert history.snow_record(-75.0, 8.0)["snowy"] is False
