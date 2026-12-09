@@ -40,6 +40,7 @@ class Hydrology:
     accumulation: np.ndarray  # contributing cells, float64 (H, W)
     drainage: np.ndarray      # bool (H, W)
     receiver: np.ndarray      # flat index of downstream cell, -1 at outlets (H*W,)
+    order: np.ndarray         # topological order: every cell after the cell it drains into
     stream_threshold: int
 
 
@@ -154,5 +155,23 @@ def analyse(dem: np.ndarray, permanent_water: np.ndarray | None = None,
         accumulation=acc.reshape(h, w),
         drainage=drainage.reshape(h, w),
         receiver=receiver,
+        order=order,
         stream_threshold=threshold,
     )
+
+
+def assign_rivers(order: np.ndarray, receiver: np.ndarray, river_label: np.ndarray) -> np.ndarray:
+    """
+    Which labelled river each cell ultimately drains into (0 = none inside the window).
+    Labelled cells keep their label; every other cell inherits its receiver's (pop order is topological).
+    """
+    lab = river_label.ravel().astype(np.int32).tolist()
+    rec = receiver.tolist()
+    out = [0] * len(lab)
+    for i in order.tolist():
+        if lab[i]:
+            out[i] = lab[i]
+        else:
+            j = rec[i]
+            out[i] = out[j] if j >= 0 else 0
+    return np.asarray(out, dtype=np.int32).reshape(river_label.shape)

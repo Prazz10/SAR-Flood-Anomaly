@@ -2,15 +2,15 @@
   {
     "code": "EMSR865",
     "name": "Monter\u00eda, Colombia (Feb 2026)",
-    "cells_evaluated": 398465,
+    "cells_evaluated": 398614,
     "observed_flooded_km2": 21.73,
-    "evaluated_km2": 142.19,
+    "evaluated_km2": 142.24,
     "oracle": {
-      "stage_m": 1.4,
-      "f1": 0.395,
-      "iou": 0.246,
-      "precision": 0.277,
-      "recall": 0.686
+      "stage_m": 0.6,
+      "f1": 0.406,
+      "iou": 0.255,
+      "precision": 0.289,
+      "recall": 0.684
     },
     "history_baseline": {
       "f1": 0.025,
@@ -21,12 +21,96 @@
     "blind": {
       "glofas_peak_q": 1802.0,
       "peak_date": "2026-02-03",
-      "stage_m": 2.39,
+      "stage_m": 3.45,
       "return_period_yr": 8.8,
-      "f1": 0.389,
-      "iou": 0.241,
-      "precision": 0.264,
-      "recall": 0.741
+      "f1": 0.38,
+      "iou": 0.235,
+      "precision": 0.246,
+      "recall": 0.843
+    },
+    "dem_compare": {
+      "terrarium": {
+        "blind_f1": 0.389,
+        "oracle_f1": 0.395
+      },
+      "glo30": {
+        "blind_f1": 0.38,
+        "oracle_f1": 0.406
+      }
+    },
+    "radar": {
+      "points": [
+        {
+          "lon": -75.76946,
+          "lat": 9.15831,
+          "detected": true,
+          "date": "2026-02-08",
+          "score": 0.9739,
+          "other_anomalies": 8
+        },
+        {
+          "lon": -75.67912,
+          "lat": 9.16638,
+          "detected": true,
+          "date": "2026-02-02",
+          "score": 0.983,
+          "other_anomalies": 22
+        },
+        {
+          "lon": -76.03407,
+          "lat": 8.64328,
+          "detected": true,
+          "date": "2026-02-14",
+          "score": 1.0,
+          "other_anomalies": 11
+        },
+        {
+          "lon": -76.00982,
+          "lat": 8.67165,
+          "detected": true,
+          "date": "2026-02-08",
+          "score": 0.9999,
+          "other_anomalies": 4
+        },
+        {
+          "lon": -75.94476,
+          "lat": 8.73604,
+          "detected": true,
+          "date": "2026-02-20",
+          "score": 0.9984,
+          "other_anomalies": 11
+        },
+        {
+          "lon": -75.67482,
+          "lat": 9.20658,
+          "detected": true,
+          "date": "2026-02-08",
+          "score": 0.9595,
+          "other_anomalies": 14
+        },
+        {
+          "lon": -76.03819,
+          "lat": 8.40254,
+          "detected": true,
+          "date": "2026-02-08",
+          "score": 0.9996,
+          "other_anomalies": 8
+        },
+        {
+          "lon": -75.76432,
+          "lat": 9.10311,
+          "detected": true,
+          "date": "2026-02-26",
+          "score": 0.9962,
+          "other_anomalies": 23
+        }
+      ],
+      "detected": 8,
+      "n": 8,
+      "window": [
+        "2026-01-25",
+        "2026-02-28"
+      ]
     }
   },
   {
@@ -36,11 +120,11 @@
     "observed_flooded_km2": 30.34,
     "evaluated_km2": 91.37,
     "oracle": {
-      "stage_m": 14.1,
-      "f1": 0.544,
-      "iou": 0.373,
-      "precision": 0.399,
-      "recall": 0.851
+      "stage_m": 13.3,
+      "f1": 0.553,
+      "iou": 0.382,
+      "precision": 0.411,
+      "recall": 0.842
     },
     "history_baseline": {
       "f1": 0.033,
@@ -51,12 +135,96 @@
     "blind": {
       "glofas_peak_q": 1296.2,
       "peak_date": "2023-09-27",
-      "stage_m": 2.41,
+      "stage_m": 1.41,
       "return_period_yr": 777.6,
-      "f1": 0.409,
-      "iou": 0.257,
-      "precision": 0.419,
-      "recall": 0.4
+      "f1": 0.405,
+      "iou": 0.254,
+      "precision": 0.505,
+      "recall": 0.338
+    },
+    "dem_compare": {
+      "terrarium": {
+        "blind_f1": 0.409,
+        "oracle_f1": 0.544
+      },
+      "glo30": {
+        "blind_f1": 0.405,
+        "oracle_f1": 0.553
+      }
+    },
+    "radar": {
+      "points": [
+        {
+          "lon": 22.48054,
+          "lat": 39.73843,
+          "detected": false,
+          "date": null,
+          "score": null,
+          "other_anomalies": 8
+        },
+        {
+          "lon": 22.44067,
+          "lat": 39.72843,
+          "detected": true,
+          "date": "2023-09-12",
+          "score": 0.9847,
+          "other_anomalies": 16
+        },
+        {
+          "lon": 22.49132,
+          "lat": 39.73108,
+          "detected": true,
+          "date": "2023-09-12",
+          "score": 0.9771,
+          "other_anomalies": 23
+        },
+        {
+          "lon": 22.50311,
+          "lat": 39.8418,
+          "detected": true,
+          "date": "2023-09-12",
+          "score": 0.9914,
+          "other_anomalies": 26
+        },
+        {
+          "lon": 22.3901,
+          "lat": 39.7858,
+          "detected": false,
+          "date": null,
+          "score": null,
+          "other_anomalies": 31
+        },
+        {
+          "lon": 22.59896,
+          "lat": 39.6511,
+          "detected": false,
+          "date": null,
+          "score": null,
+          "other_anomalies": 18
+        },
+        {
+          "lon": 22.38577,
+          "lat": 39.65022,
+          "detected": true,
+          "date": "2023-09-12",
+          "score": 0.9992,
+          "other_anomalies": 11
+        },
+        {
+          "lon": 22.4209,
+          "lat": 39.72575,
+          "detected": true,
+          "date": "2023-09-12",
+          "score": 0.9969,
+          "other_anomalies": 15
+        }
+      ],
+      "detected": 5,
+      "n": 8,
+      "window": [
+        "2023-09-04",
+        "2023-09-30"
+      ]
     }
   }
 ]

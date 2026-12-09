@@ -121,7 +121,7 @@ def test_ensemble_forecast_parses_members(monkeypatch):
     days = ["2026-01-01", "2026-01-02", "2026-01-03"]
     fake = {"daily": {"time": days, "river_discharge": [10, 30, 20],
                       "river_discharge_member01": [10, 15, 50], "river_discharge_member02": [None, None, None]}}
-    monkeypatch.setattr(history, "_get_json", lambda url, name: fake)
+    monkeypatch.setattr(history, "_get_json", lambda *a, **k: fake)
 
     class FakeNow:
         @staticmethod
@@ -141,3 +141,64 @@ def test_validation_scores():
     pred = np.array([[1, 0, 1, 0]], bool)
     s = scores(pred, truth, np.ones_like(truth))
     assert s["precision"] == 0.5 and s["recall"] == 0.5 and s["f1"] == 0.5 and s["iou"] == pytest.approx(1 / 3, abs=1e-3)
+
+
+# ---------------------------------------------------------------- rain, rivers, exposure, export, alerts
+def test_rolling_sum_three_day_totals():
+    x = np.array([1.0, 2.0, np.nan, 4.0, 5.0])
+    out = history._rolling_sum(x, 3)
+    assert np.isnan(out[:2]).all()
+    assert out[2:].tolist() == [3.0, 6.0, 9.0]  # missing days count as dry
+
+
+def test_rainfall_record_return_levels(monkeypatch):
+    rng = np.random.default_rng(3)
+    days = np.arange(np.datetime64("1950-01-01"), np.datetime64("2000-01-01"))
+    rain = rng.gamma(0.4, 8.0, len(days)).round(1)
+    fake = {"daily": {"time": [str(d) for d in days], "precipitation_sum": rain.tolist()}}
+    monkeypatch.setattr(history, "_get_json", lambda *a, **k: fake)
+    rec = history.rainfall_record(0.0, 0.0)
+    assert len(rec["annual_peaks"]) == 50
+    lv = rec["return_levels"]
+    assert lv["2"] < lv["10"] < lv["100"]
+
+
+def test_assign_rivers_follows_drainage():
+    dem = valley()
+    hy = terrain.analyse(dem, stream_area_km2=0.02, cell_m=30.0, main_river_km2=0.0001)
+    label = np.zeros(dem.shape, np.int32)
+    label[hy.drainage] = 3
+    out = terrain.assign_rivers(hy.order, hy.receiver, label)
+    mid = dem.shape[1] // 2
+    assert out[30, mid] == 3 and out[30, mid + 8] == 3  # hillslope cells inherit the river they drain to
+
+
+def test_same_river_detection():
+    from floodtwin.analysis import _same_river
+    a = {"station": {"lat": 1.0, "lon": 1.0}, "return_levels": {"10": 1000.0}}
+    b = {"station": {"lat": 1.05, "lon": 1.0}, "return_levels": {"10": 1150.0}}
+    c = {"station": {"lat": 1.05, "lon": 1.0}, "return_levels": {"10": 50.0}}
+    assert _same_river(a, b) and not _same_river(a, c)
+
+
+def test_overpass_parsing():
+    from floodtwin.exposure import parse_overpass
+    raw = {"elements": [
+        {"type": "node", "id": 1, "lon": 1.0, "lat": 2.0, "tags": {"amenity": "hospital", "name": "General"}},
+        {"type": "way", "id": 2, "center": {"lon": 1.1, "lat": 2.1}, "tags": {"amenity": "school"}},
+        {"type": "way", "id": 3, "geometry": [{"lon": 1.0, "lat": 2.0}, {"lon": 1.01, "lat": 2.0}], "tags": {"highway": "primary"}},
+        {"type": "node", "id": 4, "lon": 0, "lat": 0, "tags": {"amenity": "bench"}},
+    ]}
+    out = parse_overpass(raw)
+    assert [(f["kind"], f["name"]) for f in out["facilities"]] == [("hospital", "General"), ("school", None)]
+    assert len(out["roads"]) == 1 and out["roads"][0]["class"] == "primary"
+
+
+def test_alert_watchlist_roundtrip(tmp_path, monkeypatch):
+    from floodtwin import alerts
+    monkeypatch.setattr(alerts, "WATCHLIST", tmp_path / "w.json")
+    p = alerts.add_place("Test town", 10.0, 20.0)
+    assert alerts.add_place("dup", 10.0, 20.0)["id"] == p["id"]  # same spot is not added twice
+    assert len(alerts.load_places()) == 1
+    alerts.remove_place(p["id"])
+    assert alerts.load_places() == []

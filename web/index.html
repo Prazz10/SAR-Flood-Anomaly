@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FloodTwin</title>
   <link rel="stylesheet" href="/static/vendor/maplibre-gl.css?v=5.24.0">
-  <link rel="stylesheet" href="/static/app.css?v=4">
+  <link rel="stylesheet" href="/static/app.css?v=7">
 </head>
 <body>
   <div id="map"></div>
@@ -17,11 +17,21 @@
       <input id="q" type="search" placeholder="Search a town, river or address…" aria-label="Search place">
       <ul id="results" hidden></ul>
     </form>
+    <div class="places">
+      <button id="places-btn" class="chip" type="button" aria-haspopup="true" aria-expanded="false">Places ▾</button>
+      <div id="places-menu" class="menu" hidden>
+        <div class="eyebrow">Documented floods</div>
+        <div id="menu-presets" class="menu-list"></div>
+        <div class="eyebrow" style="margin-top:10px">Saved places · 30-day forecast</div>
+        <div id="menu-saved" class="menu-list"><small>None yet. Use ☆ Save on a modelled place.</small></div>
+      </div>
+    </div>
     <label class="size">Area
       <select id="size">
         <option value="4">4 km</option>
         <option value="8" selected>8 km</option>
         <option value="12">12 km</option>
+        <option value="16">16 km</option>
       </select>
     </label>
   </header>
@@ -48,7 +58,10 @@
         <div class="eyebrow">Area</div>
         <h2 id="place">—</h2>
       </div>
-      <button id="collapse" class="icon-btn" title="Collapse panel" aria-label="Collapse panel">▾</button>
+      <div class="head-actions">
+        <button id="save-place" class="icon-btn wide" title="Save this place to your watchlist">☆ Save</button>
+        <button id="collapse" class="icon-btn" title="Collapse panel" aria-label="Collapse panel">▾</button>
+      </div>
     </div>
 
     <div class="panel-body">
@@ -58,6 +71,8 @@
         <p id="fc-text"></p>
         <div class="probs" id="fc-probs"></div>
         <div class="chips small" id="fc-actions"></div>
+        <p id="fc-rain" class="note"></p>
+        <div class="chips small" id="fc-rain-actions"></div>
         <small id="fc-src"></small>
       </section>
 
@@ -70,12 +85,28 @@
         </div>
         <input id="stage" type="range" min="0" max="12" step="0.05" value="2" aria-label="Water level in metres">
         <div class="chips small" id="scenarios"></div>
+        <p id="river-note" class="note"></p>
+      </section>
+
+      <section class="block">
+        <div class="eyebrow">Rain falling on the area · 3-day total</div>
+        <div class="stage-row">
+          <div class="stage-val"><span id="rain-num">0</span><small> mm</small></div>
+          <div id="rain-rp" class="rp"></div>
+        </div>
+        <input id="rain" type="range" min="0" max="200" step="1" value="0" aria-label="Three-day rainfall in millimetres">
+        <div class="chips small" id="rain-chips"></div>
+        <p id="rain-hist" class="note"></p>
       </section>
 
       <section class="block impact">
         <div class="stat"><span id="s-area">–</span><small>km² flooded</small></div>
+        <div class="stat"><span id="s-people">–</span><small>people in flooded areas</small></div>
         <div class="stat"><span id="s-bld">–</span><small>buildings reached</small></div>
         <div class="stat"><span id="s-deep">–</span><small>km² deeper than 1.5 m</small></div>
+        <div class="stat"><span id="s-road">–</span><small>km of road under water</small></div>
+        <div class="stat"><span id="s-fac">–</span><small>critical places reached</small></div>
+        <div id="fac-list" class="fac-list"></div>
       </section>
 
       <section class="block verdict" id="verdict">
@@ -90,6 +121,16 @@
       </section>
 
       <section class="block">
+        <div class="eyebrow">Save this scenario</div>
+        <div class="chips small">
+          <button id="exp-report" class="chip" type="button">Printable report</button>
+          <button id="exp-tif" class="chip" type="button">GeoTIFF <small>depth grid</small></button>
+          <button id="exp-json" class="chip" type="button">GeoJSON <small>depth zones</small></button>
+        </div>
+        <p id="exp-msg" class="note"></p>
+      </section>
+
+      <section class="block">
         <div class="eyebrow">Show on map</div>
         <div class="toggles">
           <label><input type="radio" name="wmode" value="depth" checked> Water depth</label>
@@ -98,6 +139,7 @@
           <label><input type="checkbox" id="t-hist"> 1984–2021 water record</label>
           <label><input type="checkbox" id="t-bld" checked> 3D buildings</label>
           <label><input type="checkbox" id="t-streams"> Stream network</label>
+          <label><input type="checkbox" id="t-fac" checked> Facilities &amp; roads</label>
         </div>
         <label class="exag">Terrain height ×<span id="exag-val">1.5</span>
           <input id="exag" type="range" min="1" max="5" step="0.5" value="1.5"></label>
@@ -130,6 +172,6 @@
   </template>
 
   <script src="/static/vendor/maplibre-gl.js?v=5.24.0"></script>
-  <script src="/static/app.js?v=4"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

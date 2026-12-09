@@ -141,3 +141,47 @@ def water_occurrence(grid: Grid) -> np.ndarray:
     occ[rgba[..., 3] == 0] = 0
     occ[(rgba[..., 3] > 0) & (occ < 1)] = 1
     return occ.astype(np.uint8)
+
+
+# ---------------------------------------------------------------- Copernicus GLO-30 DEM
+GLO30_URL = ("https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_{ns}{lat:02d}_00_{ew}{lon:03d}_00_DEM/"
+             "Copernicus_DSM_COG_10_{ns}{lat:02d}_00_{ew}{lon:03d}_00_DEM.tif")
+
+
+def elevation_glo30(grid: Grid) -> np.ndarray | None:
+    """
+    Copernicus GLO-30 (TanDEM-X 2011–2015, 30 m, public COGs on AWS), bilinearly resampled onto `grid`.
+    Only the needed window of each 1°×1° tile is fetched (HTTP range requests). None if unavailable.
+    """
+    try:
+        import rasterio
+        from rasterio.transform import from_origin
+        from rasterio.warp import Resampling, reproject
+        from rasterio.windows import from_bounds
+    except ImportError:
+        return None
+    half = 20037508.342789244
+    res = 2 * half / (TILE * 2 ** grid.z)
+    dst_tr = from_origin(-half + grid.x0 * res, half - grid.y0 * res, res, res)
+    out = np.full((grid.height, grid.width), np.nan, dtype=np.float32)
+    c = grid.corners()
+    west, east, north, south = c[0][0], c[1][0], c[0][1], c[2][1]
+    pad = 0.002
+    for lat in range(int(np.floor(south - pad)), int(np.floor(north + pad)) + 1):
+        for lon in range(int(np.floor(west - pad)), int(np.floor(east + pad)) + 1):
+            url = GLO30_URL.format(ns="N" if lat >= 0 else "S", lat=abs(lat), ew="E" if lon >= 0 else "W", lon=abs(lon))
+            try:
+                with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="3"):
+                    with rasterio.open("/vsicurl/" + url) as ds:
+                        win = from_bounds(max(west - pad, lon), max(south - pad, lat), min(east + pad, lon + 1),
+                                          min(north + pad, lat + 1), ds.transform).round_offsets().round_lengths()
+                        src = ds.read(1, window=win, boundless=True, fill_value=np.nan).astype(np.float32)
+                        tmp = np.full_like(out, np.nan)
+                        reproject(src, tmp, src_transform=ds.window_transform(win), src_crs=ds.crs, src_nodata=np.nan,
+                                  dst_transform=dst_tr, dst_crs="EPSG:3857", dst_nodata=np.nan, resampling=Resampling.bilinear)
+                        out = np.where(np.isnan(out), tmp, out)
+            except Exception as e:
+                print(f"[tiles] GLO-30 tile {lat},{lon} unavailable: {str(e)[:120]}")
+    if np.isnan(out).mean() > 0.2:
+        return None
+    return out

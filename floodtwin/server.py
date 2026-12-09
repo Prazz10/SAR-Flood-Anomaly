@@ -18,12 +18,16 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis, history
+from pydantic import BaseModel
+
+from . import alerts, analysis, exposure, history
 from .sar import history as sar_history
 from .tiles import CACHE_DIR, USER_AGENT
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-OVERPASS_URLS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+# Community Overpass mirrors. Responses are cached per area, so each place is queried once.
+# (overpass-api.de is not used: it blocked this client after heavy testing.)
+OVERPASS_URLS = ["https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"]
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 MAX_BUILDINGS = 20000
 
@@ -133,6 +137,84 @@ def forecast(lon: float = Query(..., ge=-180, le=180), lat: float = Query(..., g
     if fc is None:
         raise HTTPException(502, "No river-flow forecast is available for this river right now")
     return fc
+
+
+class PlaceIn(BaseModel):
+    name: str
+    lon: float
+    lat: float
+
+
+@app.get("/api/places")
+def places_list():
+    return alerts.load_places()
+
+
+@app.post("/api/places")
+def places_add(p: PlaceIn):
+    return alerts.add_place(p.name, p.lon, p.lat)
+
+
+@app.delete("/api/places/{pid}")
+def places_remove(pid: str):
+    alerts.remove_place(pid)
+    return {"ok": True}
+
+
+@app.get("/api/watch")
+def watch(lon: float = Query(..., ge=-180, le=180), lat: float = Query(..., ge=-80, le=80)):
+    try:
+        return alerts.status(lon, lat)
+    except Exception as e:
+        return {"available": False, "reason": str(e)[:200]}
+
+
+@app.get("/api/rain-forecast")
+def rain_fc(lon: float = Query(..., ge=-180, le=180), lat: float = Query(..., ge=-80, le=80)):
+    fc = history.rain_forecast(lon, lat)
+    if fc is None:
+        raise HTTPException(502, "No rainfall forecast is available right now")
+    return fc
+
+
+@app.get("/api/facilities")
+def facilities(west: float, south: float, east: float, north: float):
+    """Critical facilities and roads from OpenStreetMap inside the area."""
+    if (east - west) * (north - south) > 0.06:
+        raise HTTPException(400, "Area too large")
+    q = exposure.overpass_query(west, south, east, north)
+    name = "fac_" + hashlib.sha1(q.encode()).hexdigest()[:16] + ".json"
+    try:
+        raw = json.loads(_cached_fetch(OVERPASS_URLS, urllib.parse.urlencode({"data": q}).encode(), name))
+    except Exception as e:
+        raise HTTPException(502, f"OpenStreetMap facilities unavailable: {e}") from e
+    return exposure.parse_overpass(raw)
+
+
+class ExportIn(BaseModel):
+    area_id: str
+    format: str  # "geotiff" | "geojson"
+    depth_cm_u16: str  # base64 little-endian uint16, row-major, same grid as the area
+    meta: dict = {}
+
+
+@app.post("/api/export")
+def export(req: ExportIn):
+    import base64
+
+    import numpy as np
+    from fastapi.responses import Response
+
+    area = analysis.load_area(req.area_id)
+    if area is None:
+        raise HTTPException(404, "Unknown area: model it again first")
+    if req.format not in ("geotiff", "geojson"):
+        raise HTTPException(400, "format must be geotiff or geojson")
+    depth = np.frombuffer(base64.b64decode(req.depth_cm_u16), "<u2")
+    if depth.size != area["grid"]["width"] * area["grid"]["height"]:
+        raise HTTPException(400, "Depth grid does not match the area")
+    body, mime, filename = analysis.export_flood(area, depth, req.format, req.meta)
+    return Response(body, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @app.get("/api/sar/status")

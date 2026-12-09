@@ -7,9 +7,24 @@ Every scenario is checked against **historical records** to answer two questions
 * **Has this happened here before?** It compares the scenario with the years the river actually got that high, and with the ground satellites saw under water from 1984 to 2021.
 * **How severe is it?** It gives a return period ("≈ 1-in-25-year") and a severity class, and splits the flooded land into *flooded before* and *never seen wet*.
 
-It also **predicts**. The panel's *Forecast* section reads the Copernicus GloFAS 51-member ensemble river-flow forecast
-for the next 30 days. It gives the chance of a 2-, 10- or 100-year flood, the most likely and worst-case (90th percentile) peak with its date,
-and one click to show either peak as water on the map.
+It also **predicts**. The panel's *Forecast* section reads two ensemble forecasts:
+
+* **River flow:** Copernicus GloFAS, 51 members, 30 days. It gives the chance of a 2-, 10- or 100-year flood and the likely and worst-case peaks.
+* **Rain:** ECMWF, 51 members, 15 days. It gives the wettest 3 days and the chance of a 10-year storm.
+
+One click shows either forecast as water on the map.
+
+What else is on the panel:
+
+* **Rain flooding.** A second slider drops a 3-day storm on the area. Water fills the land's hollows from their own catchments.
+  The storm is ranked against ERA5 rainfall since 1940, including how many years were this wet and the most recent one.
+* **Every river at its own level.** Other major rivers in the area get their own GloFAS record.
+  For the same return period they rise by (ΔQ_river / ΔQ_main)^0.4 of the main river (Leopold & Maddock hydraulic geometry).
+* **Who is affected:** people in flooded areas (Meta HRSL 30 m population), buildings, km of road under water,
+  and named hospitals, schools, fire/police stations, shelters and utilities reached.
+* **Save and share:** a printable one-page report, the depth grid as GeoTIFF, and depth zones as GeoJSON. All open in QGIS/ArcGIS.
+* **Places menu and watchlist.** It lists the documented floods (Colombia, Greece, Australia, China, and Assam, India: Guwahati and Silchar).
+  ☆ Save adds the current place to a watchlist that shows each place's live 30-day flood chance.
 
 The Sentinel-1 SAR / TCEV anomaly method of Ta et al. (2026), which this repo started as a reproduction of,
 is kept as the point-level radar history ("flood-like radar anomalies at this spot since 2015").
@@ -27,12 +42,24 @@ Run it from the project folder. `python -m floodtwin` works even when the `uvico
 Click anywhere on the map, search for a place, or pick one of the four documented flood regions.
 Building a new area takes about 10 s the first time. Afterwards the area is cached in `cache/`.
 
-Optional, for the Sentinel-1 radar history at a clicked point:
+Optional, for the Sentinel-1 radar history at a clicked point, sign in to Google Earth Engine once.
+A browser tab opens: choose your account and click Allow.
 
 ```bash
-earthengine authenticate
-export FLOODTWIN_GEE_PROJECT=<your-cloud-project>   # PowerShell: $env:FLOODTWIN_GEE_PROJECT="..."
+python -c "import ee; ee.Authenticate(auth_mode='localhost', force=True)"
+# only if your Cloud project is not sar-flood-anomaly-mapping:
+#   PowerShell: $env:FLOODTWIN_GEE_PROJECT="your-project"    bash: export FLOODTWIN_GEE_PROJECT=your-project
 ```
+
+### Flood alerts for saved places
+
+```bash
+python -m floodtwin.alerts                 # prints each saved place's 30-day flood chances
+python -m floodtwin.alerts --threshold 0.3 # exit code 2 if any place has ≥ 30 % chance of a 10-year flood
+```
+
+To run it daily on Windows, use Task Scheduler (`schtasks /create /tn FloodTwinAlerts /sc daily /st 07:00 /tr "python -m floodtwin.alerts"`,
+started in the project folder). On Linux/macOS, use cron.
 
 ## What you see
 
@@ -80,24 +107,29 @@ terrain tiles (AWS Terrarium, ~30 m)      JRC water occurrence 1984–2021      
 `python -m floodtwin.validate` compares the model with official Copernicus EMS flood maps.
 Results are in [docs/validation.md](docs/validation.md). The *blind* row uses only the GloFAS river-flow peak, with no knowledge of the flood map:
 
-| Event | Blind prediction F1 | Best single level F1 | History-only F1 |
-|---|---|---|---|
-| Montería, Colombia, Feb 2026 (EMSR865) | 0.39 (GloFAS: ≈1-in-9-yr flow) | 0.40 | 0.03 |
-| Larissa, Greece, Storm Daniel 2023 (EMSR692) | 0.41 (GloFAS: ≈1-in-780-yr flow) | 0.54 | 0.03 |
+| Event | Blind prediction F1 | Best single level F1 | History-only F1 | Radar TCEV detects the event |
+|---|---|---|---|---|
+| Montería, Colombia, Feb 2026 (EMSR865) | 0.38 (GloFAS: ≈1-in-9-yr flow) | 0.41 | 0.03 | 8 / 8 points (2, 8, 14 Feb 2026) |
+| Larissa, Greece, Storm Daniel 2023 (EMSR692) | 0.41 (GloFAS: ≈1-in-780-yr flow) | 0.55 | 0.03 | 5 / 8 points (12 Sep 2023) |
 
 What this means:
 * Estimating the water level from river flow works: Montería's blind level gets almost the best F1 possible for the terrain model.
 * The remaining error comes from the terrain-only model: SRTM roofs and trees, rain falling directly on the plain (Daniel), and drainage works.
 * Satellite history alone almost completely misses these floods. That is why the "never seen wet" share in the app is high.
+* The radar TCEV method (Ta et al. 2026) detects the floods on the right dates, at points Copernicus mapped as flooded.
+* Copernicus GLO-30 elevation raises the best achievable F1 slightly over the SRTM-era tiles, so it is the default. The model's main error is over-prediction (Montería precision 0.25),
+  so a "remove buildings from the terrain" step was deliberately not added: it would make that error worse.
 
 To rerun, download the CEMS products into `cache/cems/`. The file names and URLs are in `floodtwin/validate.py`.
 
 ## Data sources (all public, no API keys)
 
-* Terrain: AWS Terrain Tiles (Terrarium), from SRTM, ALOS and other DEMs
+* Terrain: Copernicus GLO-30 DEM (AWS open data), falling back to AWS Terrain Tiles (Terrarium)
 * Imagery: Esri World Imagery
 * Historical surface water: EC JRC Global Surface Water v1.4 occurrence (Pekel et al. 2016)
 * River flow: Copernicus GloFAS v4 reanalysis and 51-member ensemble forecast via the Open-Meteo Flood API
+* Rain: ERA5 reanalysis since 1940 and the ECMWF IFS ensemble, via Open-Meteo
+* Population: Meta / CIESIN High Resolution Settlement Layer (AWS open data)
 * Validation: Copernicus EMS Rapid Mapping delineations (EMSR865, EMSR692)
 * Buildings and place search: © OpenStreetMap contributors (Overpass, Nominatim)
 * Sentinel-1 GRD: Google Earth Engine (optional)

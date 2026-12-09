@@ -6,17 +6,36 @@ Permanent water and cells the model cannot simulate are excluded.
 
 | Event | Method | Water level | F1 | IoU | Precision | Recall |
 |---|---|---|---|---|---|---|
-| Montería, Colombia (Feb 2026) | **Blind prediction** from GloFAS peak 1802.0 m³/s (2026-02-03, ≈1-in-8.8 yr) | 2.39 m | 0.389 | 0.241 | 0.264 | 0.741 |
-| | Best single level (terrain-model ceiling) | 1.4 m | 0.395 | 0.246 | 0.277 | 0.686 |
+| Montería, Colombia (Feb 2026) | **Blind prediction** from GloFAS peak 1802.0 m³/s (2026-02-03, ≈1-in-8.8 yr) | 3.45 m | 0.38 | 0.235 | 0.246 | 0.843 |
+| | Best single level (terrain-model ceiling) | 0.6 m | 0.406 | 0.255 | 0.289 | 0.684 |
 | | History only (JRC 1984–2021 ever-wet) | – | 0.025 | 0.013 | 0.137 | 0.014 |
-| Larissa, Greece (Storm Daniel, Sep 2023) | **Blind prediction** from GloFAS peak 1296.2 m³/s (2023-09-27, ≈1-in-777.6 yr) | 2.41 m | 0.409 | 0.257 | 0.419 | 0.4 |
-| | Best single level (terrain-model ceiling) | 14.1 m | 0.544 | 0.373 | 0.399 | 0.851 |
+| Larissa, Greece (Storm Daniel, Sep 2023) | **Blind prediction** from GloFAS peak 1296.2 m³/s (2023-09-27, ≈1-in-777.6 yr) | 1.41 m | 0.405 | 0.254 | 0.505 | 0.338 |
+| | Best single level (terrain-model ceiling) | 13.3 m | 0.553 | 0.382 | 0.411 | 0.842 |
 | | History only (JRC 1984–2021 ever-wet) | – | 0.033 | 0.017 | 0.998 | 0.017 |
 
 | Event | Area evaluated | Observed flooded |
 |---|---|---|
-| Montería, Colombia (Feb 2026) | 142.19 km² | 21.73 km² |
+| Montería, Colombia (Feb 2026) | 142.24 km² | 21.73 km² |
 | Larissa, Greece (Storm Daniel, Sep 2023) | 91.37 km² | 30.34 km² |
+
+## Elevation model comparison
+
+| Event | DEM | Blind F1 | Best-level F1 |
+|---|---|---|---|
+| Montería, Colombia (Feb 2026) | AWS Terrain Tiles (SRTM era, ~2000) | 0.389 | 0.395 |
+| Montería, Colombia (Feb 2026) | Copernicus GLO-30 (2011–2015) · default | 0.38 | 0.406 |
+| Larissa, Greece (Storm Daniel, Sep 2023) | AWS Terrain Tiles (SRTM era, ~2000) | 0.409 | 0.544 |
+| Larissa, Greece (Storm Daniel, Sep 2023) | Copernicus GLO-30 (2011–2015) · default | 0.405 | 0.553 |
+
+## Sentinel-1 radar (TCEV) check
+
+Points sampled inside CEMS "Flooded area" polygons. Each Sentinel-1 VH pass is scored against the same-season
+TCEV distribution of other years; *detected* means a score ≥ 0.95 inside the event window.
+
+| Event | Points detected | Detection dates (score) |
+|---|---|---|
+| Montería, Colombia (Feb 2026) | 8 / 8 | 2026-02-08 (0.9739), 2026-02-02 (0.983), 2026-02-14 (1.0), 2026-02-08 (0.9999), 2026-02-20 (0.9984), 2026-02-08 (0.9595), 2026-02-08 (0.9996), 2026-02-26 (0.9962) |
+| Larissa, Greece (Storm Daniel, Sep 2023) | 5 / 8 | 2023-09-12 (0.9847), 2023-09-12 (0.9771), 2023-09-12 (0.9914), 2023-09-12 (0.9992), 2023-09-12 (0.9969) |
 
 For context, the paper's SAR-based TFAM reached F1 ≈ 0.81 in its best case (NSW). That number is for
 *mapping a flood from radar after it happened*, a different and easier task than predicting it from terrain and river flow.

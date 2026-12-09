@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.error
 import urllib.request
 import time
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 
@@ -78,10 +78,26 @@ def calibrate_stage(flood_stage: np.ndarray, occurrence: np.ndarray, main_river:
     }
 
 
-def _get_json(url: str, cache_name: str) -> dict:
+def _get_json(url: str, cache_name: str, stale_glob: str | None = None) -> dict:
+    """
+    Fetch JSON with a disk cache. If the request fails (e.g. the free API's rate limit) and
+    `stale_glob` matches an older cached response for the same place, that one is returned instead.
+    """
     path = CACHE_DIR / "api" / cache_name
     if path.exists():
         return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        return _fetch_json(url, path)
+    except Exception:
+        if stale_glob:
+            older = sorted((CACHE_DIR / "api").glob(stale_glob))
+            if older:
+                print(f"[history] using cached {older[-1].name} (live request failed)")
+                return json.loads(older[-1].read_text(encoding="utf-8"))
+        raise
+
+
+def _fetch_json(url: str, path) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for attempt in range(3):
         try:
@@ -110,7 +126,8 @@ def fetch_discharge(lon: float, lat: float) -> dict | None:
         "end_date": end,
     })
     try:
-        data = _get_json(f"{GLOFAS_URL}?{q}", f"glofas_{lat:.3f}_{lon:.3f}_{end[:7]}.json")
+        data = _get_json(f"{GLOFAS_URL}?{q}", f"glofas_{lat:.3f}_{lon:.3f}_{end[:7]}.json",
+                         stale_glob=f"glofas_{lat:.3f}_{lon:.3f}_*.json")
     except Exception as e:  # offline / rate-limited: the map still works without the record
         print(f"[history] discharge unavailable: {e}")
         return None
@@ -213,7 +230,8 @@ def ensemble_forecast(lon: float, lat: float, days: int = 30) -> dict | None:
     q = urllib.parse.urlencode({"latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}",
                                 "daily": "river_discharge", "forecast_days": days, "ensemble": "true"})
     try:
-        data = _get_json(f"{GLOFAS_URL}?{q}", f"forecast_{lat:.3f}_{lon:.3f}_{now:%Y%m%d%H}.json")
+        data = _get_json(f"{GLOFAS_URL}?{q}", f"forecast_{lat:.3f}_{lon:.3f}_{now:%Y%m%d}{now.hour // 6}.json",
+                         stale_glob=f"forecast_{lat:.3f}_{lon:.3f}_*.json")
     except Exception as e:
         print(f"[history] forecast unavailable: {e}")
         return None
@@ -243,3 +261,80 @@ def ensemble_forecast(lon: float, lat: float, days: int = 30) -> dict | None:
         "p10": pct(10), "p50": pct(50), "p90": pct(90),
         "member_peaks": peaks,
     }
+
+
+# ---------------------------------------------------------------- rainfall (pluvial flooding)
+ERA5_URL = "https://archive-api.open-meteo.com/v1/archive"
+RAIN_ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
+RAIN_WINDOW_DAYS = 3  # storm totals over 3 days drive ponding in hollows
+
+
+def _rolling_sum(x: np.ndarray, k: int) -> np.ndarray:
+    x = np.nan_to_num(x, nan=0.0)
+    c = np.concatenate([[0.0], np.cumsum(x)])
+    out = np.full(len(x), np.nan)
+    out[k - 1:] = c[k:] - c[:-k]
+    return out
+
+
+def rainfall_record(lon: float, lat: float) -> dict | None:
+    """ERA5 daily rain since 1940: annual maxima of 3-day totals → Gumbel return levels."""
+    end = (date.today() - timedelta(days=7)).isoformat()  # archive lags real time by a few days
+    q = urllib.parse.urlencode({"latitude": f"{lat:.3f}", "longitude": f"{lon:.3f}", "start_date": "1940-01-01",
+                                "end_date": end, "daily": "precipitation_sum", "timezone": "UTC"})
+    try:
+        d = _get_json(f"{ERA5_URL}?{q}", f"era5_{lat:.2f}_{lon:.2f}_{end[:7]}.json", stale_glob=f"era5_{lat:.2f}_{lon:.2f}_*.json")
+    except Exception as e:
+        print(f"[history] rainfall record unavailable: {e}")
+        return None
+    t = d["daily"]["time"]
+    v = np.array([np.nan if x is None else x for x in d["daily"]["precipitation_sum"]], dtype=float)
+    roll = _rolling_sum(v, RAIN_WINDOW_DAYS)
+    years = np.array([int(s[:4]) for s in t])
+    peaks = []
+    for y in np.unique(years):
+        m = (years == y) & np.isfinite(roll)
+        if m.sum() < 330:
+            continue
+        i = np.flatnonzero(m)[np.nanargmax(roll[m])]
+        peaks.append({"year": int(y), "date": t[i], "mm": round(float(roll[i]), 1)})
+    if len(peaks) < 20:
+        return None
+    loc, scale = gumbel_lmoments(np.array([p["mm"] for p in peaks]))
+    return {
+        "source": "ERA5 reanalysis via Open-Meteo (≈25 km)",
+        "window_days": RAIN_WINDOW_DAYS,
+        "period": [t[0], t[-1]],
+        "gumbel": {"loc": loc, "scale": scale},
+        "annual_peaks": peaks,
+        "return_levels": {str(T): round(loc - scale * math.log(-math.log(1 - 1 / T)), 1)
+                          for T in (2, 5, 10, 25, 50, 100, 500)},
+    }
+
+
+def rain_forecast(lon: float, lat: float) -> dict | None:
+    """ECMWF IFS 0.25° ensemble: each member's largest 3-day rain total in the next 15 days."""
+    now = datetime.now(timezone.utc)
+    q = urllib.parse.urlencode({"latitude": f"{lat:.3f}", "longitude": f"{lon:.3f}", "daily": "precipitation_sum",
+                                "models": "ecmwf_ifs025", "forecast_days": 15, "timezone": "UTC"})
+    try:
+        d = _get_json(f"{RAIN_ENSEMBLE_URL}?{q}", f"rainfc_{lat:.2f}_{lon:.2f}_{now:%Y%m%d}{now.hour // 6}.json",
+                      stale_glob=f"rainfc_{lat:.2f}_{lon:.2f}_*.json")
+    except Exception as e:
+        print(f"[history] rain forecast unavailable: {e}")
+        return None
+    daily = d["daily"]
+    t = daily["time"]
+    keys = [k for k in daily if k.startswith("precipitation_sum")]
+    peaks = []
+    for k in keys:
+        v = np.array([np.nan if x is None else x for x in daily[k]], dtype=float)
+        if not np.isfinite(v).any():
+            continue
+        roll = _rolling_sum(v, RAIN_WINDOW_DAYS)
+        i = int(np.nanargmax(roll))
+        peaks.append({"mm": round(float(roll[i]), 1), "date": t[i]})
+    if not peaks:
+        return None
+    return {"source": "ECMWF IFS 0.25° ensemble via Open-Meteo", "issued": t[0], "days": len(t),
+            "members": len(peaks), "window_days": RAIN_WINDOW_DAYS, "member_peaks": peaks}

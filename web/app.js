@@ -13,16 +13,19 @@
     { name: "Larissa, Greece", sub: "Pineios · Storm Daniel 2023", lon: 22.418, lat: 39.637 },
     { name: "Windsor, Australia", sub: "Hawkesbury · 2022 floods", lon: 150.818, lat: -33.608 },
     { name: "Wuzhou, China", sub: "Xi River", lon: 111.300, lat: 23.478 },
+    { name: "Guwahati, Assam, India", sub: "Brahmaputra · monsoon floods", lon: 91.745, lat: 26.180 },
+    { name: "Silchar, Assam, India", sub: "Barak river · June 2022 flood", lon: 92.797, lat: 24.823 },
   ];
   const UNKNOWN = 655.35;           // HAND sentinel (cells that drain out of the window)
   const PERMANENT = 75;             // % occurrence treated as normal river/lake water
   const RATING_EXP = 0.6;
+  const BLD_MIN_DEPTH = 0.15;      // a building counts as reached when water around it is ≥ 15 cm
 
   const $ = (id) => document.getElementById(id);
   const fmt = (v, d = 1) => (v == null || !isFinite(v) ? "–" : Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }));
 
   const state = {
-    area: null, place: "", stage: 2, mode: "depth",
+    area: null, place: "", stage: 2, rain: 0, mode: "depth",
     hand: null, elev: null, occ: null, drain: null, n: 0,
     buildings: null, bHand: null, playing: false, popup: null,
   };
@@ -77,6 +80,69 @@
     b.onclick = () => loadArea(p.lon, p.lat, p.name);
     $("presets").append(b);
   }
+
+  // ---------------------------------------------------------------- places menu (examples + saved watchlist)
+  for (const p of PRESETS) {
+    const b = document.createElement("button");
+    b.className = "menu-item"; b.type = "button";
+    b.innerHTML = `<span class="grow">${p.name}<small>${p.sub}</small></span>`;
+    b.onclick = () => { closeMenu(); loadArea(p.lon, p.lat, p.name); };
+    $("menu-presets").append(b);
+  }
+  const closeMenu = () => { $("places-menu").hidden = true; $("places-btn").setAttribute("aria-expanded", "false"); };
+  $("places-btn").onclick = (e) => {
+    e.stopPropagation();
+    const open = $("places-menu").hidden;
+    $("places-menu").hidden = !open; $("places-btn").setAttribute("aria-expanded", String(open));
+    if (open) renderSaved();
+  };
+  document.addEventListener("click", (e) => { if (!e.target.closest(".places")) closeMenu(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+
+  let saved = [];
+  async function refreshSaved() {
+    try { saved = await (await fetch("/api/places")).json(); } catch { saved = []; }
+    markSaveButton();
+  }
+  function markSaveButton() {
+    const a = state.area; if (!a) return;
+    const hit = saved.some((p) => Math.abs(p.lon - a.center[0]) < 1e-4 && Math.abs(p.lat - a.center[1]) < 1e-4);
+    $("save-place").classList.toggle("saved", hit);
+    $("save-place").textContent = hit ? "★ Saved" : "☆ Save";
+  }
+  async function renderSaved() {
+    await refreshSaved();
+    const box = $("menu-saved");
+    if (!saved.length) { box.innerHTML = "<small>None yet. Use ☆ Save on a modelled place.</small>"; return; }
+    box.innerHTML = "";
+    for (const p of saved) {
+      const row = document.createElement("div");
+      row.className = "menu-item"; row.tabIndex = 0; row.setAttribute("role", "button");
+      row.innerHTML = `<span class="badge none" data-badge>…</span><span class="grow">${escapeHtml(p.name)}<small data-sub>checking forecast…</small></span><span class="del" title="Remove" role="button" aria-label="Remove ${escapeHtml(p.name)}">✕</span>`;
+      row.onclick = (e) => {
+        if (e.target.classList.contains("del")) { e.stopPropagation(); fetch(`/api/places/${p.id}`, { method: "DELETE" }).then(renderSaved); return; }
+        closeMenu(); loadArea(p.lon, p.lat, p.name);
+      };
+      row.onkeydown = (e) => { if (e.key === "Enter") row.onclick(e); };
+      box.append(row);
+      fetch(`/api/watch?lon=${p.lon}&lat=${p.lat}`).then((r) => r.json()).then((s) => {
+        const badge = row.querySelector("[data-badge]"), sub = row.querySelector("[data-sub]");
+        if (!s.available) { badge.textContent = "n/a"; sub.textContent = s.reason; return; }
+        badge.className = `badge ${s.level}`; badge.textContent = { low: "Low", watch: "Watch", high: "High" }[s.level];
+        sub.textContent = `2-yr flood ${pct(s.chance["2"])} · 10-yr ${pct(s.chance["10"])} in 30 days`;
+      }).catch(() => { row.querySelector("[data-sub]").textContent = "forecast unavailable"; });
+    }
+  }
+  const pct = (p) => (p === 0 ? "<2%" : `${Math.round(p * 100)}%`);
+  const escapeHtml = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  $("save-place").onclick = async () => {
+    const a = state.area; if (!a) return;
+    const hit = saved.find((p) => Math.abs(p.lon - a.center[0]) < 1e-4 && Math.abs(p.lat - a.center[1]) < 1e-4);
+    if (hit) await fetch(`/api/places/${hit.id}`, { method: "DELETE" });
+    else await fetch("/api/places", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: state.place, lon: a.center[0], lat: a.center[1] }) });
+    refreshSaved();
+  };
+  refreshSaved();
 
   // ---------------------------------------------------------------- search
   let searchTimer;
@@ -157,6 +223,12 @@
       state.fac[i] = fac[i] / 255; state.pond[i] = pondCm[i] / 100;
     }
     state.occ = decode(area.layers.occurrence_u8, Uint8Array);
+    state.basin = decode(area.layers.basin_i32, Int32Array);
+    state.river = area.layers.river_u8 ? decode(area.layers.river_u8, Uint8Array) : new Uint8Array(state.n);
+    state.riverStages = new Float32Array(1 + (area.rivers || []).length);
+    state.people = null;
+    if (area.layers.people_dp_u16) { const pd = decode(area.layers.people_dp_u16, Uint16Array); state.people = Float32Array.from(pd, (v) => v / 10); }
+    setupBasins();
     state.drain = decode(area.layers.drainage_u8, Uint8Array);
 
     const coords = area.grid.corners;
@@ -191,15 +263,24 @@
       { pitch: 60, bearing: -18, padding: { top: 70, bottom: 40, left: 40, right: window.innerWidth > 720 ? 400 : 40 }, duration: 2000 });
 
     loadBuildings(coords);
+    loadExposure(coords);
     loadForecast();
+    markSaveButton();
   }
 
   // ---------------------------------------------------------------- forecast (GloFAS 51-member ensemble)
   async function loadForecast() {
     const a = state.area, box = $("forecast");
     box.hidden = true;
-    if (!a.discharge) return;
     const id = a.id;
+    loadRainForecast(id);
+    if (!a.discharge) {
+      box.hidden = false;
+      $("fc-badge").className = "badge none"; $("fc-badge").textContent = "n/a";
+      $("fc-title").textContent = "No river forecast here";
+      $("fc-text").textContent = "No GloFAS river matches this area. Rain forecast below."; $("fc-probs").innerHTML = ""; $("fc-actions").innerHTML = ""; $("fc-src").textContent = "";
+      return;
+    }
     try {
       const st = a.discharge.station;
       const r = await fetch(`/api/forecast?lon=${st.lon}&lat=${st.lat}`);
@@ -248,6 +329,26 @@
     }
     $("fc-src").textContent = `${fc.members}-member ${fc.source}, issued ${niceDate(fc.issued)}. Ensemble spread shows uncertainty; local rain and flash floods are not included.`;
   }
+  async function loadRainForecast(id) {
+    $("fc-rain").textContent = ""; $("fc-rain-actions").innerHTML = "";
+    const a = state.area; if (!a.rainfall) return;
+    try {
+      const r = await fetch(`/api/rain-forecast?lon=${a.center[0]}&lat=${a.center[1]}`);
+      if (!r.ok) return;
+      const fc = await r.json();
+      if (!state.area || state.area.id !== id) return;
+      const mm = fc.member_peaks.map((p) => p.mm).sort((x, y) => x - y), n = mm.length;
+      const likely = mm[Math.floor(n / 2)], worst = mm[Math.min(n - 1, Math.floor(0.9 * n))];
+      const p10 = fc.member_peaks.filter((p) => p.mm >= a.rainfall.return_levels["10"]).length / n;
+      $("fc-rain").innerHTML = `<strong>Rain, next ${fc.days} days:</strong> wettest ${fc.window_days} days most likely ${fmt(likely, 0)} mm (${rainWord(likely)} storm), worst 10% of forecasts ${fmt(worst, 0)} mm. Chance of a 10-year storm: ${pct(p10)}. <small>${fc.members}-member ${fc.source}.</small>`;
+      for (const [label, v] of [["Show likely rain", likely], ["Show worst-case rain", worst]]) {
+        const b = document.createElement("button"); b.type = "button"; b.className = "chip";
+        b.innerHTML = `${label} <small>${fmt(v, 0)} mm</small>`;
+        b.onclick = () => { state.rain = v; $("rain").value = v; update(); };
+        $("fc-rain-actions").append(b);
+      }
+    } catch { /* rain forecast is optional */ }
+  }
   function qToStage(q) {
     const r = rating(); if (!r) return null;
     return r.h_ref * Math.pow(Math.max(q - r.q_normal, 0) / (r.q_ref - r.q_normal), RATING_EXP);
@@ -290,6 +391,7 @@
       state.stage = a.calibration.stage_m;
     } else state.stage = 2;
     maxH = Math.min(Math.ceil(maxH), 25);
+    setupRain();
     $("stage").max = maxH; $("stage").value = state.stage;
     const box = $("scenarios"); box.innerHTML = "";
     for (const c of chips) {
@@ -300,6 +402,53 @@
       box.append(b);
     }
     update();
+  }
+
+  // ---------------------------------------------------------------- rain scenarios
+  function rainT(mm) {
+    const r = state.area.rainfall; if (!r || mm <= 0) return null;
+    const F = Math.exp(-Math.exp(-(mm - r.gumbel.loc) / r.gumbel.scale));
+    return F >= 1 ? Infinity : 1 / (1 - F);
+  }
+  function rainWord(mm) { const T = rainT(mm); return T == null || T < 1.05 ? "an ordinary" : `a ${tText(T)}`; }
+  function setupRain() {
+    const r = state.area.rainfall, box = $("rain-chips");
+    box.innerHTML = ""; state.rain = 0;
+    const chips = [{ label: "No rain", mm: 0 }];
+    let max = 200;
+    if (r) {
+      for (const T of ["2", "10", "100"]) chips.push({ label: `${T}-year storm`, mm: r.return_levels[T] });
+      const top = r.annual_peaks.reduce((m, p) => (p.mm > m.mm ? p : m), r.annual_peaks[0]);
+      chips.push({ label: `Record (${top.year})`, mm: top.mm });
+      max = Math.ceil(Math.max(r.return_levels["500"] * 1.3, top.mm * 1.2, 100) / 10) * 10;
+    }
+    $("rain").max = max; $("rain").value = 0;
+    for (const c of chips) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.dataset.mm = c.mm;
+      b.innerHTML = `${c.label} <small>${fmt(c.mm, 0)} mm</small>`;
+      b.onclick = () => { state.rain = c.mm; $("rain").value = c.mm; update(); };
+      box.append(b);
+    }
+  }
+  function renderRain() {
+    const r = state.area.rainfall, mm = state.rain;
+    if (!r) { $("rain-rp").innerHTML = "<small>No rainfall record here</small>"; $("rain-hist").textContent = ""; return; }
+    const T = rainT(mm);
+    $("rain-rp").innerHTML = mm <= 0 ? "<small>dry weather</small>" : `<strong>${rainWord(mm)}</strong>storm, ${r.window_days}-day total`;
+    if (mm <= 0) { $("rain-hist").textContent = `Rain fills low hollows from their whole catchment (${Math.round(state.area.runoff_coefficient * 100)}% runs off). Record: ${r.period[0].slice(0, 4)}–${r.period[1].slice(0, 4)}.`; return; }
+    const hits = r.annual_peaks.filter((p) => p.mm >= mm);
+    const yrs = `${r.period[0].slice(0, 4)}–${r.period[1].slice(0, 4)}`;
+    $("rain-hist").innerHTML = hits.length
+      ? `<strong>Happened before:</strong> ${hits.length} of ${r.annual_peaks.length} years had a ${r.window_days}-day storm this heavy (${yrs}), most recently ${niceDate(hits.reduce((m, p) => (p.date > m.date ? p : m)).date)}.`
+      : `<strong>Unprecedented:</strong> no ${r.window_days}-day storm this heavy since ${yrs.slice(0, 4)} (wettest: ${fmt(Math.max(...r.annual_peaks.map((p) => p.mm)), 0)} mm).`;
+  }
+
+  function renderRiverNote() {
+    const rivers = state.area.rivers || [], el = $("river-note");
+    if (!rivers.length || !rating()) { el.textContent = ""; return; }
+    el.innerHTML = `Other rivers rise to their own level for the same return period: ` + rivers.map((rv, k) =>
+      `${rv.return_levels["10"] < 500 ? "tributary" : "river"} near ${rv.lat.toFixed(3)}, ${rv.lon.toFixed(3)} <strong>${fmt(state.riverStages[k + 1])} m</strong>`).join("; ") + ".";
   }
 
   // ---------------------------------------------------------------- drawing
@@ -338,19 +487,69 @@
   }
 
   function drawWater() {
-    const { hand, occ, n } = state, s = state.stage, mode = state.mode;
+    const { occ, n } = state, mode = state.mode;
     if (mode === "none") return paint("water", () => {});
     paint("water", (px) => {
       for (let i = 0; i < n; i++) {
-        const h = hand[i];
-        if (h >= s || h >= UNKNOWN) continue;
-        if (mode === "depth") px[i] = depthLUT[Math.min(255, (depthAt(i, s) / 6) * 255) | 0];
+        if (!isWet(i)) continue;
+        if (mode === "depth") px[i] = depthLUT[Math.min(255, (totalDepth(i) / 6) * 255) | 0];
         else px[i] = occ[i] >= PERMANENT ? C_PERM : occ[i] > 0 ? C_RECUR : C_NEW;
       }
     });
   }
   // `hand` holds the main-river rise at which a cell floods; local depth scales with its stream's share
-  function depthAt(i, s) { return state.fac[i] * (s - state.hand[i]) + state.pond[i]; }
+  // each cell follows the level of the river it drains to (index 0 = main river = the slider)
+  const stageOf = (i) => state.riverStages[state.river[i]];
+  function depthAt(i) { return state.fac[i] * (stageOf(i) - state.hand[i]) + state.pond[i]; }
+  const riverWet = (i) => state.hand[i] < stageOf(i) && state.hand[i] < UNKNOWN;
+  function computeRiverStages() {
+    const st = state.riverStages, s = state.stage, rivers = state.area.rivers || [];
+    st.fill(s);
+    const r = rating(); if (!r || !rivers.length) return;
+    const q = stageToQ(s), dqMain = q - r.q_normal;
+    let T = returnPeriod(q); if (T == null) return;
+    T = Math.min(Math.max(T, 1.0001), 1e4);
+    const y = -Math.log(-Math.log(1 - 1 / T));
+    rivers.forEach((rv, k) => {
+      const qk = rv.gumbel.loc + rv.gumbel.scale * y, dq = qk - rv.q_normal;
+      st[k + 1] = dqMain > 0 && dq > 0 ? s * Math.pow(dq / dqMain, rv.depth_exponent) : 0;
+    });
+  }
+  function rainDepth(i) { const b = state.basin[i]; return b ? Math.max(0, state.pond[i] - state.drawdown[b]) : 0; }
+  function totalDepth(i) { return Math.max(riverWet(i) ? depthAt(i) : 0, rainDepth(i)); }
+  const isWet = (i) => riverWet(i) || rainDepth(i) > 0.02;
+
+  // ---------------------------------------------------------------- rain ponding in hollows
+  // Each hollow (filled depression) collects runoff C·R from its whole catchment and fills from the
+  // bottom up. drawdown[b] = how far its water surface sits below the spill level (0 = full).
+  function setupBasins() {
+    const { basin, pond, n } = state, up = state.area.layers.basin_upstream_cells;
+    const nb = up.length, lists = Array.from({ length: nb + 1 }, () => []);
+    for (let i = 0; i < n; i++) if (basin[i]) lists[basin[i]].push(pond[i]);
+    state.basins = lists.map((l, b) => {
+      const sorted = Float32Array.from(l).sort().reverse();
+      const pre = new Float64Array(sorted.length + 1);
+      for (let k = 0; k < sorted.length; k++) pre[k + 1] = pre[k] + sorted[k];
+      return { sorted, pre, up: b ? up[b - 1] : 0 };
+    });
+    state.drawdown = new Float32Array(nb + 1).fill(1e6);
+    computeRain();
+  }
+  function computeRain() {
+    const C = state.area.runoff_coefficient, R = state.rain / 1000, D = state.drawdown;
+    for (let b = 1; b < state.basins.length; b++) {
+      const { sorted, pre, up } = state.basins[b], m = sorted.length;
+      const V = C * R * up;                      // runoff volume in "metres × cells"
+      if (V <= 0 || !m) { D[b] = 1e6; continue; }
+      if (V >= pre[m]) { D[b] = 0; continue; }  // full: the rest spills on downstream
+      let d = sorted[0];
+      for (let k = 1; k <= m; k++) {             // water over the k deepest cells
+        d = (pre[k] - V) / k;
+        if (k === m || d >= sorted[k]) break;
+      }
+      D[b] = Math.max(0, d);
+    }
+  }
   function drawHistory() {
     const { occ, n } = state;
     paint("hist", (px) => { for (let i = 0; i < n; i++) if (occ[i]) px[i] = histLUT[occ[i]]; });
@@ -362,17 +561,21 @@
 
   // ---------------------------------------------------------------- impact + verdict
   function computeStats() {
-    const { hand, occ, n } = state, s = state.stage;
-    let flooded = 0, recur = 0, deep = 0;
+    const { occ, n } = state;
+    let flooded = 0, recur = 0, deep = 0, people = 0;
+    const pop = state.people;
     for (let i = 0; i < n; i++) {
-      const h = hand[i];
-      if (h >= s || h >= UNKNOWN || occ[i] >= PERMANENT) continue;
-      flooded++; if (occ[i] > 0) recur++; if (depthAt(i, s) > 1.5) deep++;
+      if (occ[i] >= PERMANENT || !isWet(i)) continue;
+      flooded++; if (occ[i] > 0) recur++; if (totalDepth(i) > 1.5) deep++;
+      if (pop) people += pop[i];
     }
     const km2 = (state.area.grid.cell_m ** 2) / 1e6;
     let bld = null;
-    if (state.bHand) { bld = 0; for (const h of state.bHand) if (h < s) bld++; }
-    return { flooded: flooded * km2, recur: recur * km2, fresh: (flooded - recur) * km2, deep: deep * km2, share: flooded ? recur / flooded : 0, bld };
+    if (state.bCells) {   // pairs: [lowest cell, hollow cell] per building
+      bld = 0; const c = state.bCells;
+      for (let k = 0; k < c.length; k += 2) if (riverWet(c[k]) || rainDepth(c[k + 1]) > BLD_MIN_DEPTH) bld++;
+    }
+    return { flooded: flooded * km2, recur: recur * km2, fresh: (flooded - recur) * km2, deep: deep * km2, share: flooded ? recur / flooded : 0, bld, people: pop ? people : null };
   }
 
   function update() {
@@ -380,6 +583,11 @@
     const s = state.stage;
     $("stage-num").textContent = fmt(s);
     for (const b of $("scenarios").children) b.classList.toggle("on", Math.abs(+b.dataset.h - s) < 0.03);
+    computeRain();
+    computeRiverStages();
+    renderRiverNote();
+    $("rain-num").textContent = fmt(state.rain, 0);
+    for (const b of $("rain-chips").children) b.classList.toggle("on", Math.abs(+b.dataset.mm - state.rain) < 0.6);
     drawWater();
     updateBuildingsPaint();
     updatePanel();
@@ -396,6 +604,8 @@
     $("s-area").textContent = fmt(st.flooded, 2);
     $("s-deep").textContent = fmt(st.deep, 2);
     $("s-bld").textContent = st.bld == null ? "…" : st.bld.toLocaleString();
+    $("s-people").textContent = st.people == null ? "n/a" : roundPeople(st.people);
+    renderExposure();
 
     const q = stageToQ(s), T = returnPeriod(q), sev = severityOf(T);
     $("rp").innerHTML = q == null ? "<small>No river-flow record for this area</small>"
@@ -432,6 +642,7 @@
     }
     $("verdict-title").textContent = title;
     $("verdict-text").innerHTML = text;
+    renderRain();
     renderLegend();
   }
 
@@ -450,6 +661,67 @@
     L.innerHTML = html || "<small>No overlays shown</small>";
   }
 
+  // ---------------------------------------------------------------- people, facilities, roads
+  const roundPeople = (v) => (v < 50 ? Math.round(v).toLocaleString() : v < 1000 ? `≈${Math.round(v / 10) * 10}` : `≈${(Math.round(v / 100) * 100).toLocaleString()}`);
+  const FAC_STYLE = {
+    hospital: { color: "#ff5d7a", label: "health facilities" }, school: { color: "#ffd166", label: "schools" },
+    emergency: { color: "#7bdff2", label: "fire / police stations" }, shelter: { color: "#b8f2a1", label: "shelters / community centres" },
+    power: { color: "#f4a261", label: "power substations" }, water: { color: "#9ab8ff", label: "water / sewage works" },
+  };
+  async function loadExposure(coords) {
+    state.facilities = null; state.roadSegs = null;
+    for (const id of ["fac", "roads-wet"]) if (map.getLayer(id)) { map.removeLayer(id); map.removeSource(id); }
+    const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]), id = state.area.id;
+    try {
+      const r = await fetch(`/api/facilities?west=${Math.min(...lons)}&south=${Math.min(...lats)}&east=${Math.max(...lons)}&north=${Math.max(...lats)}`);
+      if (!r.ok) throw new Error();
+      const d = await r.json();
+      if (!state.area || state.area.id !== id) return;
+      state.facilities = d.facilities.map((f) => ({ ...f, cell: cellAt(f.lon, f.lat) })).filter((f) => f.cell);
+      const segs = [];
+      for (const road of d.roads) for (let k = 1; k < road.coords.length; k++) {
+        const a = road.coords[k - 1], b = road.coords[k];
+        const cell = cellAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+        if (cell) segs.push({ a, b, i: cell.i, km: haversine(a, b) });
+      }
+      state.roadSegs = segs;
+      map.addSource("roads-wet", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+      map.addLayer({ id: "roads-wet", type: "line", source: "roads-wet", paint: { "line-color": "#ff3b30", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 16, 5], "line-opacity": 0.95 } });
+      map.addSource("fac", { type: "geojson", data: facGeo() });
+      map.addLayer({ id: "fac", type: "circle", source: "fac", paint: {
+        "circle-color": ["match", ["get", "kind"], ...Object.entries(FAC_STYLE).flatMap(([k, v]) => [k, v.color]), "#fff"],
+        "circle-radius": ["case", ["get", "wet"], 8, 4.5], "circle-stroke-width": ["case", ["get", "wet"], 3, 1],
+        "circle-stroke-color": ["case", ["get", "wet"], "#ff3b30", "#0e141c"] } });
+      applyVisibility(); renderPanel();
+    } catch { $("s-fac").textContent = "n/a"; $("s-road").textContent = "n/a"; }
+  }
+  function haversine(a, b) {
+    const R = 6371, rad = Math.PI / 180, dLat = (b[1] - a[1]) * rad, dLon = (b[0] - a[0]) * rad;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  const facGeo = () => ({ type: "FeatureCollection", features: (state.facilities || []).map((f) => ({ type: "Feature",
+    properties: { kind: f.kind, name: f.name || f.type, wet: isWet(f.cell.i) && totalDepth(f.cell.i) > BLD_MIN_DEPTH },
+    geometry: { type: "Point", coordinates: [f.lon, f.lat] } })) });
+  function renderExposure() {
+    if (!state.facilities || !state.roadSegs) { $("fac-list").innerHTML = ""; return; }
+    const wetFac = state.facilities.filter((f) => isWet(f.cell.i) && totalDepth(f.cell.i) > BLD_MIN_DEPTH);
+    $("s-fac").textContent = `${wetFac.length} / ${state.facilities.length}`;
+    let km = 0; const feats = [];
+    for (const sgm of state.roadSegs) if (isWet(sgm.i) && totalDepth(sgm.i) > BLD_MIN_DEPTH) {
+      km += sgm.km; feats.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [sgm.a, sgm.b] } });
+    }
+    $("s-road").textContent = fmt(km, 1);
+    map.getSource("roads-wet")?.setData({ type: "FeatureCollection", features: feats });
+    map.getSource("fac")?.setData(facGeo());
+    if (!wetFac.length) { $("fac-list").innerHTML = state.facilities.length ? "No hospitals, schools or emergency services reached." : ""; return; }
+    const by = {};
+    for (const f of wetFac) (by[f.kind] ||= []).push(f);
+    const totals = {}; for (const f of state.facilities) totals[f.kind] = (totals[f.kind] || 0) + 1;
+    $("fac-list").innerHTML = Object.entries(by).map(([k, list]) =>
+      `<div><i class="fac-dot" style="background:${FAC_STYLE[k].color}"></i><strong>${list.length} of ${totals[k]}</strong> ${FAC_STYLE[k].label}: ${list.slice(0, 4).map((f) => escapeHtml(f.name || f.type)).join(", ")}${list.length > 4 ? ` +${list.length - 4} more` : ""}</div>`).join("");
+  }
+
   // ---------------------------------------------------------------- buildings
   async function loadBuildings(coords) {
     state.buildings = null; state.bHand = null;
@@ -462,23 +734,31 @@
       if (!r.ok) throw new Error();
       const fc = await r.json();
       if (!state.area || state.area.id !== areaId) return;
-      const hands = [];
+      const cells = [];
       for (const f of fc.features) {
         const ring = f.geometry.coordinates[0];
         let x = 0, y = 0; for (const p of ring) { x += p[0]; y += p[1]; }
         const cell = cellAt(x / ring.length, y / ring.length);
-        let h = UNKNOWN;
-        if (cell) {   // lowest ground in a 3×3 window: SRTM partly includes rooftops
+        // 3×3 window around the footprint (SRTM partly includes rooftops): river uses the lowest
+        // cell, rain uses the deepest hollow cell
+        let h = UNKNOWN, low = -1, pondCell = -1;
+        if (cell) {
           const w = state.area.grid.width, H = state.area.grid.height;
           for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
             const rr = cell.r + dr, cc = cell.c + dc;
-            if (rr >= 0 && rr < H && cc >= 0 && cc < w) h = Math.min(h, state.hand[rr * w + cc]);
+            if (rr < 0 || rr >= H || cc < 0 || cc >= w) continue;
+            const j = rr * w + cc;
+            if (low < 0 || state.hand[j] < h) { h = state.hand[j]; low = j; }
+            if (state.basin[j] && (pondCell < 0 || state.pond[j] > state.pond[pondCell])) pondCell = j;
           }
         }
         f.properties.hand = h;
-        if (h < UNKNOWN) hands.push(h);
+        f.properties.r = low >= 0 ? state.river[low] : 0;
+        f.properties.b = pondCell >= 0 ? state.basin[pondCell] : 0;
+        f.properties.p = pondCell >= 0 ? state.pond[pondCell] : 0;
+        if (low >= 0) cells.push(low, pondCell >= 0 ? pondCell : low);
       }
-      state.buildings = fc; state.bHand = Float32Array.from(hands);
+      state.buildings = fc; state.bCells = Int32Array.from(cells);
       map.addSource("bld", { type: "geojson", data: fc });
       map.addLayer({ id: "bld", type: "fill-extrusion", source: "bld", minzoom: 12,
         paint: { "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": 0.92, "fill-extrusion-color": "#e8e4dc" } });
@@ -490,8 +770,12 @@
   function updateBuildingsPaint() {
     if (!map.getLayer("bld")) return;
     const s = state.stage;
-    const color = state.mode === "none" ? "#e8e4dc" : ["case", ["<", ["get", "hand"], s],
-      ["interpolate", ["linear"], ["-", s, ["get", "hand"]], 0, "#ffb38a", 1, "#f2683c", 3, "#b3122e"], "#e8e4dc"];
+    const sr = ["at", ["get", "r"], ["literal", Array.from(state.riverStages)]];
+    const river = ["case", ["<", ["get", "hand"], sr], ["-", sr, ["get", "hand"]], -1];
+    const rain = ["case", [">", ["get", "b"], 0], ["-", ["get", "p"], ["at", ["get", "b"], ["literal", Array.from(state.drawdown, (d) => Math.min(d, 1e6))]]], -1];
+    const depth = ["max", river, rain];
+    const color = state.mode === "none" ? "#e8e4dc" : ["case", [">", depth, BLD_MIN_DEPTH],
+      ["interpolate", ["linear"], depth, 0, "#ffb38a", 1, "#f2683c", 3, "#b3122e"], "#e8e4dc"];
     map.setPaintProperty("bld", "fill-extrusion-color", color);
   }
 
@@ -530,18 +814,20 @@
     const h = state.hand[cell.i], o = state.occ[cell.i], s = state.stage;
     set("elev", `${fmt(state.elev[cell.i])} m`);
     set("hand", h >= UNKNOWN ? "outside model" : `${fmt(h * state.fac[cell.i])} m`);
-    const depth = h < UNKNOWN ? (s > h ? depthAt(cell.i, s) : 0) : null;
+    const rd = rainDepth(cell.i);
+    const depth = h < UNKNOWN || rd > 0 ? (isWet(cell.i) ? totalDepth(cell.i) : 0) : null;
+    const ownRiver = state.river[cell.i] > 0;
     set("depth", depth == null ? "–" : depth > 0 ? `${fmt(depth)} m` : "dry");
     set("occ", o ? `${o}% of the time` : "never");
     let say;
     if (o >= PERMANENT) say = "This is normally water: a river channel, lake or reservoir.";
-    else if (h >= UNKNOWN) say = "Water here drains out of the modelled area before reaching a stream, so it is not simulated. Model a place centred here to include it.";
-    else if (depth > 0) say = `Under about <strong>${fmt(depth)} m</strong> of water in this scenario. ` + (o
+    else if (h >= UNKNOWN && !(rd > 0.02)) say = "Water here drains out of the modelled area before reaching a stream, so it is not simulated. Model a place centred here to include it.";
+    else if (depth > 0) say = `Under about <strong>${fmt(depth)} m</strong> of water in this scenario${rd > 0.02 && !riverWet(cell.i) ? " (rain ponding in a hollow)" : ""}. ` + (o
       ? `Satellites saw this spot under water ${o}% of the time since 1984, so <strong>it has flooded before</strong>.`
       : `Satellites never saw it under water (1984–2021), so flooding here <strong>would be unprecedented</strong>.`);
     else {
       const q = stageToQ(h), T = returnPeriod(q);
-      say = `Stays dry until the main river rises <strong>${fmt(h)} m</strong> above normal (${fmt(h - s)} m more than this scenario)${T && T >= 1.05 ? `, ${tText(T)} flood` : ""}. ` + (o ? `It was seen under water ${o}% of the time since 1984.` : "");
+      say = ownRiver ? `Stays dry for now: it drains to a smaller river with its own flow record, which rises ${fmt(stageOf(cell.i))} m in this scenario and would need to rise ${fmt(h)} m. ` : `Stays dry until the main river rises <strong>${fmt(h)} m</strong> above normal (${fmt(h - s)} m more than this scenario)${T && T >= 1.05 ? `, ${tText(T)} flood` : ""}. ` + (o ? `It was seen under water ${o}% of the time since 1984.` : "");
     }
     set("say", say);
     const btn = node.querySelector(".sar-btn"), out = node.querySelector(".sar-out");
@@ -559,12 +845,83 @@
   }
 
   function sarHtml(d) {
-    if (!d.available) return `Google Earth Engine isn't connected, so the radar archive can't be read. Run <code>earthengine authenticate</code>, set <code>FLOODTWIN_GEE_PROJECT</code> to your Cloud project, and restart the server.`;
+    if (!d.available) return `Google Earth Engine isn't connected, so the radar archive can't be read. In a terminal run <code>python -c "import ee; ee.Authenticate(auth_mode='localhost', force=True)"</code>, click Allow in the browser, then restart FloodTwin (set <code>FLOODTWIN_GEE_PROJECT</code> if your Cloud project isn't <code>sar-flood-anomaly-mapping</code>).`;
     if (!d.observations) return "No Sentinel-1 VH observations cover this point.";
     const n = d.anomalies.length;
     let html = `<strong>${n ? `${n} flood-like radar anomal${n > 1 ? "ies" : "y"}` : "No flood-like anomalies"}</strong> in ${d.observations} Sentinel-1 passes (${d.period[0].slice(0, 4)}–${d.period[1].slice(0, 4)}, orbit ${d.geometry.relative_orbit} ${d.geometry.pass.toLowerCase()}). Each pass is scored against the TCEV distribution of the same season in other years.`;
     if (n) html += `<ul>${d.anomalies.slice().reverse().map((a) => `<li>${niceDate(a.date)}: ${a.severity} (score ${a.score.toFixed(3)}, ${a.vh_db} dB)</li>`).join("")}</ul>`;
     return html;
+  }
+
+  // ---------------------------------------------------------------- export & report
+  function currentDepthCm() {
+    const out = new Uint16Array(state.n);
+    for (let i = 0; i < state.n; i++) if (isWet(i)) out[i] = Math.min(65535, Math.round(Math.max(totalDepth(i), 0.01) * 100));
+    return out;
+  }
+  function b64(u16) {
+    const u8 = new Uint8Array(u16.buffer); let s = "";
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  function scenarioMeta() {
+    const q = stageToQ(state.stage), T = returnPeriod(q), Tr = state.rain > 0 ? rainT(state.rain) : null;
+    return { place: state.place, center: state.area.center.join(","), stage_m: +state.stage.toFixed(2), river_flow_m3s: q == null ? null : Math.round(q),
+      river_return_period_yr: T == null || !isFinite(T) ? null : +T.toFixed(1), rain_mm_3day: Math.round(state.rain), rain_return_period_yr: Tr == null || !isFinite(Tr) ? null : +Tr.toFixed(1),
+      generated: new Date().toISOString() };
+  }
+  async function exportFile(format) {
+    if (!state.area) return;
+    $("exp-msg").textContent = "Preparing file…";
+    try {
+      const meta = scenarioMeta();
+      const r = await fetch("/api/export", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ area_id: state.area.id, format, depth_cm_u16: b64(currentDepthCm()), meta }) });
+      if (!r.ok) throw new Error((await r.json()).detail);
+      const blob = await r.blob();
+      const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || `floodtwin.${format === "geotiff" ? "tif" : "geojson"}`;
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      $("exp-msg").textContent = `Saved ${name} (${(blob.size / 1024).toFixed(0)} KB). Opens in QGIS / ArcGIS.`;
+    } catch (err) { $("exp-msg").textContent = `Export failed: ${err.message}`; }
+  }
+  $("exp-tif").onclick = () => exportFile("geotiff");
+  $("exp-json").onclick = () => exportFile("geojson");
+  $("exp-report").onclick = () => {
+    if (!state.area) return;
+    map.once("render", () => {
+      let img = "";
+      try { img = map.getCanvas().toDataURL("image/jpeg", 0.85); } catch { /* tainted or unavailable */ }
+      openReport(img);
+    });
+    map.triggerRepaint();
+  };
+  function openReport(img) {
+    const a = state.area, st = computeStats(), m = scenarioMeta();
+    const txt = (id) => $(id).innerText.trim();
+    const facHtml = $("fac-list").innerHTML;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>FloodTwin report: ${escapeHtml(state.place)}</title>
+<style>body{font:14px/1.5 system-ui,Segoe UI,sans-serif;color:#111;margin:28px auto;max-width:820px;padding:0 20px}h1{font-size:22px;margin:0}
+.sub{color:#555;margin:2px 0 16px}img{width:100%;border-radius:8px;border:1px solid #ccc}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
+.k{border:1px solid #ddd;border-radius:8px;padding:8px 10px}.k b{display:block;font-size:20px}h2{font-size:15px;margin:18px 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px}
+small{color:#666}.fac-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}@media print{body{margin:0}}</style></head><body>
+<h1>Flood scenario: ${escapeHtml(state.place)}</h1>
+<div class="sub">${a.center[1].toFixed(4)}, ${a.center[0].toFixed(4)} · ${a.size_km} km area · generated ${new Date().toLocaleString()}</div>
+${img ? `<img src="${img}" alt="3D map of the scenario">` : ""}
+<h2>Scenario</h2>
+<p>River <b>${fmt(state.stage)} m</b> above normal${m.river_flow_m3s != null ? ` (≈${m.river_flow_m3s.toLocaleString()} m³/s, ${tText(returnPeriod(stageToQ(state.stage)))})` : ""}${state.rain > 0 ? `, plus <b>${fmt(state.rain, 0)} mm</b> of rain in 3 days (${rainWord(state.rain)} storm)` : ""}.</p>
+<div class="grid"><div class="k"><b>${fmt(st.flooded, 2)} km²</b>flooded</div><div class="k"><b>${st.people == null ? "n/a" : roundPeople(st.people)}</b>people in flooded areas</div>
+<div class="k"><b>${st.bld == null ? "n/a" : st.bld.toLocaleString()}</b>buildings reached</div><div class="k"><b>${fmt(st.deep, 2)} km²</b>deeper than 1.5 m</div>
+<div class="k"><b>${txt("s-road")} km</b>road under water</div><div class="k"><b>${txt("s-fac")}</b>critical places reached</div></div>
+${facHtml ? `<div>${facHtml}</div>` : ""}
+<h2>Has this happened before?</h2><p><b>${escapeHtml(txt("verdict-title"))}.</b> ${escapeHtml(txt("verdict-text"))}</p>${state.rain > 0 ? `<p>${escapeHtml(txt("rain-hist"))}</p>` : ""}
+${$("forecast").hidden ? "" : `<h2>Forecast</h2><p><b>${escapeHtml(txt("fc-title"))}.</b> ${escapeHtml(txt("fc-text"))}</p><p>${escapeHtml(txt("fc-rain"))}</p>`}
+<h2>Method and limits</h2><div><small>${$("method").innerHTML}</small></div>
+<p><small>Data: AWS Terrain Tiles, Esri World Imagery, EC JRC Global Surface Water, Copernicus GloFAS, ECMWF/ERA5 via Open-Meteo, Meta HRSL population, © OpenStreetMap contributors. For exploration only, not for emergency, planning or insurance decisions.</small></p>
+<script>setTimeout(()=>print(),400)<\/script></body></html>`;
+    const w = window.open("", "_blank");
+    if (!w) { $("exp-msg").textContent = "Allow pop-ups for this page to open the report."; return; }
+    w.document.write(html); w.document.close();
   }
 
   // ---------------------------------------------------------------- controls
@@ -585,11 +942,13 @@
     };
     requestAnimationFrame(step);
   }
+  $("rain").addEventListener("input", () => { state.rain = +$("rain").value; update(); });
   for (const r of document.querySelectorAll("input[name=wmode]")) r.addEventListener("change", () => { state.mode = r.value; update(); });
-  for (const id of ["t-hist", "t-bld", "t-streams"]) $(id).addEventListener("change", () => { applyVisibility(); renderLegend(); });
+  for (const id of ["t-hist", "t-bld", "t-streams", "t-fac"]) $(id).addEventListener("change", () => { applyVisibility(); renderLegend(); });
   function applyVisibility() {
     const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
     vis("hist", $("t-hist").checked); vis("bld", $("t-bld").checked); vis("streams", $("t-streams").checked);
+    vis("fac", $("t-fac").checked); vis("roads-wet", $("t-fac").checked);
   }
   $("exag").addEventListener("input", () => {
     $("exag-val").textContent = $("exag").value;

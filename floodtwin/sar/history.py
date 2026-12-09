@@ -99,7 +99,7 @@ def anomaly_history(lon: float, lat: float, min_baseline: int = 12) -> dict:
     for d, val, sc, sea in zip(dates, v, scores, seasons):
         if np.isfinite(sc) and sc >= ANOMALY:
             out.append({"date": d.date().isoformat(), "vh_db": round(float(val), 2), "score": round(float(sc), 4),
-                        "season": sea, "severity": "severe" if sc >= SEVERE else "anomalous"})
+                        "season": str(sea), "severity": "severe" if sc >= SEVERE else "anomalous"})
     return {
         "available": True,
         "geometry": geometry,

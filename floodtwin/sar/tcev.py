@@ -33,14 +33,12 @@ class TCEVParams:
     b2: float
 
     def cdf(self, x):
-        x = np.asarray(x, dtype=float)
-        return np.exp(-np.exp(-self.a1 * (x - self.b1))) * np.exp(
-            -np.exp(-self.a2 * (x - self.b2))
-        )
+        return _tcev_cdf(np.asarray(x, dtype=float), self.a1, self.b1, self.a2, self.b2)
 
 
 def _tcev_cdf(x, a1, b1, a2, b2):
-    return np.exp(-np.exp(-a1 * (x - b1))) * np.exp(-np.exp(-a2 * (x - b2)))
+    with np.errstate(over="ignore"):  # exp(-huge) underflows to 0 harmlessly; overflow → CDF 0
+        return np.exp(-np.exp(-a1 * (x - b1))) * np.exp(-np.exp(-a2 * (x - b2)))
 
 
 def initial_guess_from_piecewise(fit: PiecewiseFit) -> TCEVParams:
