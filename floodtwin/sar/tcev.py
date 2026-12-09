@@ -22,7 +22,7 @@ from scipy.optimize import curve_fit
 try:
     from .features import PiecewiseFit
 except ImportError:
-    from features import PiecewiseFit
+    from features import PiecewiseFit  # noqa
 
 
 @dataclass

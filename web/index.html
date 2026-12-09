@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FloodTwin</title>
+  <link rel="stylesheet" href="/static/vendor/maplibre-gl.css?v=5.24.0">
+  <link rel="stylesheet" href="/static/app.css?v=3">
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- search + quick picks -->
+  <header class="topbar">
+    <div class="brand"><span class="logo"></span>FloodTwin</div>
+    <form id="search" autocomplete="off">
+      <input id="q" type="search" placeholder="Search a town, river or address…" aria-label="Search place">
+      <ul id="results" hidden></ul>
+    </form>
+    <label class="size">Area
+      <select id="size">
+        <option value="4">4 km</option>
+        <option value="8" selected>8 km</option>
+        <option value="12">12 km</option>
+      </select>
+    </label>
+  </header>
+
+  <!-- welcome / empty state -->
+  <section id="welcome" class="card welcome">
+    <h1>See how water would spread over a place, and whether it has happened before</h1>
+    <p>Pick a location to build a 3D model of the area from terrain data. Raise the water and watch which streets, fields and buildings go under.
+       Each scenario is checked against 40 years of satellite water records and river-flow history.</p>
+    <p class="hint">Click anywhere on the map, search above, or try a documented flood:</p>
+    <div class="chips" id="presets"></div>
+  </section>
+
+  <!-- loading -->
+  <div id="loading" class="loading" hidden>
+    <div class="spinner"></div>
+    <div><strong>Building the model…</strong><div id="loading-step">Downloading terrain</div></div>
+  </div>
+
+  <!-- main panel -->
+  <aside id="panel" class="panel" hidden>
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">Area</div>
+        <h2 id="place">—</h2>
+      </div>
+      <button id="collapse" class="icon-btn" title="Collapse panel" aria-label="Collapse panel">▾</button>
+    </div>
+
+    <div class="panel-body">
+      <section class="block">
+        <div class="eyebrow">Water level above normal river level</div>
+        <div class="stage-row">
+          <button id="play" class="play" title="Animate water rising" aria-label="Animate water rising">▶</button>
+          <div class="stage-val"><span id="stage-num">0.0</span><small> m</small></div>
+          <div id="rp" class="rp"></div>
+        </div>
+        <input id="stage" type="range" min="0" max="12" step="0.05" value="2" aria-label="Water level in metres">
+        <div class="chips small" id="scenarios"></div>
+      </section>
+
+      <section class="block impact">
+        <div class="stat"><span id="s-area">–</span><small>km² flooded</small></div>
+        <div class="stat"><span id="s-bld">–</span><small>buildings reached</small></div>
+        <div class="stat"><span id="s-deep">–</span><small>km² deeper than 1.5 m</small></div>
+      </section>
+
+      <section class="block verdict" id="verdict">
+        <div class="eyebrow">Has this happened before?</div>
+        <div class="verdict-head"><span id="sev-badge" class="badge">–</span><strong id="verdict-title">–</strong></div>
+        <p id="verdict-text"></p>
+        <div class="bar" title="Share of the flooded land that satellites saw under water between 1984 and 2021">
+          <span id="bar-recur" class="recur"></span><span id="bar-new" class="new"></span>
+        </div>
+        <div class="bar-legend"><span><i class="sw recur"></i>Flooded before (1984–2021)</span><span><i class="sw new"></i>Never seen wet</span></div>
+        <div id="years" class="years"></div>
+      </section>
+
+      <section class="block">
+        <div class="eyebrow">Show on map</div>
+        <div class="toggles">
+          <label><input type="radio" name="wmode" value="depth" checked> Water depth</label>
+          <label><input type="radio" name="wmode" value="novelty"> Before vs. never</label>
+          <label><input type="radio" name="wmode" value="none"> No water</label>
+          <label><input type="checkbox" id="t-hist"> 1984–2021 water record</label>
+          <label><input type="checkbox" id="t-bld" checked> 3D buildings</label>
+          <label><input type="checkbox" id="t-streams"> Stream network</label>
+        </div>
+        <label class="exag">Terrain height ×<span id="exag-val">1.5</span>
+          <input id="exag" type="range" min="1" max="5" step="0.5" value="1.5"></label>
+      </section>
+
+      <details class="block method">
+        <summary>How this works &amp; limits</summary>
+        <div id="method"></div>
+      </details>
+    </div>
+  </aside>
+
+  <!-- legend -->
+  <div id="legend" class="legend" hidden></div>
+
+  <!-- point inspector template -->
+  <template id="tpl-inspect">
+    <div class="inspect">
+      <div class="eyebrow">This spot</div>
+      <dl>
+        <dt>Ground elevation</dt><dd data-k="elev"></dd>
+        <dt>Height above nearest river/stream</dt><dd data-k="hand"></dd>
+        <dt>Water depth in this scenario</dt><dd data-k="depth"></dd>
+        <dt>Seen under water 1984–2021</dt><dd data-k="occ"></dd>
+      </dl>
+      <p data-k="say" class="say"></p>
+      <button class="sar-btn">Check Sentinel-1 radar history (TCEV)</button>
+      <div class="sar-out"></div>
+    </div>
+  </template>
+
+  <script src="/static/vendor/maplibre-gl.js?v=5.24.0"></script>
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>

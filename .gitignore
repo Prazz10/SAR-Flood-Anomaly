@@ -46,3 +46,6 @@ app/cache/
 outputs/
 *.tif
 *.tiff
+
+# FloodTwin data cache (tiles, API responses, analysed areas)
+cache/
