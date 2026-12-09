@@ -115,3 +115,29 @@ def test_tcev_flags_a_flood_like_sar_drop():
     params = fit_tcev(xs, F, fit)
     assert params.cdf(-(-24.0)) > 0.99   # open water: very low backscatter
     assert params.cdf(-(-15.0)) < 0.8    # normal day
+
+
+def test_ensemble_forecast_parses_members(monkeypatch):
+    days = ["2026-01-01", "2026-01-02", "2026-01-03"]
+    fake = {"daily": {"time": days, "river_discharge": [10, 30, 20],
+                      "river_discharge_member01": [10, 15, 50], "river_discharge_member02": [None, None, None]}}
+    monkeypatch.setattr(history, "_get_json", lambda url, name: fake)
+
+    class FakeNow:
+        @staticmethod
+        def now(tz=None):
+            from datetime import datetime as _dt
+            return _dt(2026, 1, 1, 6, tzinfo=tz)
+    monkeypatch.setattr(history, "datetime", FakeNow)
+    fc = history.ensemble_forecast(0.0, 0.0)
+    assert fc["members"] == 2  # the all-missing member is dropped
+    assert sorted(p["q"] for p in fc["member_peaks"]) == [30.0, 50.0]
+    assert {p["date"] for p in fc["member_peaks"]} == {"2026-01-02", "2026-01-03"}
+
+
+def test_validation_scores():
+    from floodtwin.validate import scores
+    truth = np.array([[1, 1, 0, 0]], bool)
+    pred = np.array([[1, 0, 1, 0]], bool)
+    s = scores(pred, truth, np.ones_like(truth))
+    assert s["precision"] == 0.5 and s["recall"] == 0.5 and s["f1"] == 0.5 and s["iou"] == pytest.approx(1 / 3, abs=1e-3)

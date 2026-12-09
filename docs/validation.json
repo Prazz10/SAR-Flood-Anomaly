@@ -1,0 +1,62 @@
+[
+  {
+    "code": "EMSR865",
+    "name": "Monter\u00eda, Colombia (Feb 2026)",
+    "cells_evaluated": 398465,
+    "observed_flooded_km2": 21.73,
+    "evaluated_km2": 142.19,
+    "oracle": {
+      "stage_m": 1.4,
+      "f1": 0.395,
+      "iou": 0.246,
+      "precision": 0.277,
+      "recall": 0.686
+    },
+    "history_baseline": {
+      "f1": 0.025,
+      "iou": 0.013,
+      "precision": 0.137,
+      "recall": 0.014
+    },
+    "blind": {
+      "glofas_peak_q": 1802.0,
+      "peak_date": "2026-02-03",
+      "stage_m": 2.39,
+      "return_period_yr": 8.8,
+      "f1": 0.389,
+      "iou": 0.241,
+      "precision": 0.264,
+      "recall": 0.741
+    }
+  },
+  {
+    "code": "EMSR692",
+    "name": "Larissa, Greece (Storm Daniel, Sep 2023)",
+    "cells_evaluated": 421707,
+    "observed_flooded_km2": 30.34,
+    "evaluated_km2": 91.37,
+    "oracle": {
+      "stage_m": 14.1,
+      "f1": 0.544,
+      "iou": 0.373,
+      "precision": 0.399,
+      "recall": 0.851
+    },
+    "history_baseline": {
+      "f1": 0.033,
+      "iou": 0.017,
+      "precision": 0.998,
+      "recall": 0.017
+    },
+    "blind": {
+      "glofas_peak_q": 1296.2,
+      "peak_date": "2023-09-27",
+      "stage_m": 2.41,
+      "return_period_yr": 777.6,
+      "f1": 0.409,
+      "iou": 0.257,
+      "precision": 0.419,
+      "recall": 0.4
+    }
+  }
+]

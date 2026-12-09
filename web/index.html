@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FloodTwin</title>
   <link rel="stylesheet" href="/static/vendor/maplibre-gl.css?v=5.24.0">
-  <link rel="stylesheet" href="/static/app.css?v=3">
+  <link rel="stylesheet" href="/static/app.css?v=4">
 </head>
 <body>
   <div id="map"></div>
@@ -52,6 +52,15 @@
     </div>
 
     <div class="panel-body">
+      <section class="block forecast" id="forecast" hidden>
+        <div class="eyebrow">Forecast · next <span id="fc-days">30</span> days</div>
+        <div class="verdict-head"><span id="fc-badge" class="badge">–</span><strong id="fc-title">–</strong></div>
+        <p id="fc-text"></p>
+        <div class="probs" id="fc-probs"></div>
+        <div class="chips small" id="fc-actions"></div>
+        <small id="fc-src"></small>
+      </section>
+
       <section class="block">
         <div class="eyebrow">Water level above normal river level</div>
         <div class="stage-row">
@@ -121,6 +130,6 @@
   </template>
 
   <script src="/static/vendor/maplibre-gl.js?v=5.24.0"></script>
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

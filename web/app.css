@@ -137,3 +137,12 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 10px 0; }
   #q { width: 100%; }
   #search { flex: 1; }
 }
+
+/* forecast */
+.forecast p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.5; color: #c6d1dc; }
+.probs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.prob { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.prob span { display: block; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.prob small { font-size: 11.5px; }
+.prob.hot { border-color: var(--bad); background: rgba(242,104,60,.12); }
+.forecast > small { display: block; margin-top: 8px; font-size: 11px; }

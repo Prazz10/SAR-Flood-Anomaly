@@ -191,6 +191,66 @@
       { pitch: 60, bearing: -18, padding: { top: 70, bottom: 40, left: 40, right: window.innerWidth > 720 ? 400 : 40 }, duration: 2000 });
 
     loadBuildings(coords);
+    loadForecast();
+  }
+
+  // ---------------------------------------------------------------- forecast (GloFAS 51-member ensemble)
+  async function loadForecast() {
+    const a = state.area, box = $("forecast");
+    box.hidden = true;
+    if (!a.discharge) return;
+    const id = a.id;
+    try {
+      const st = a.discharge.station;
+      const r = await fetch(`/api/forecast?lon=${st.lon}&lat=${st.lat}`);
+      if (!r.ok) throw new Error((await r.json()).detail);
+      const fc = await r.json();
+      if (!state.area || state.area.id !== id) return;
+      renderForecast(fc);
+      box.hidden = false;
+    } catch (err) {
+      box.hidden = false;
+      $("fc-badge").className = "badge none"; $("fc-badge").textContent = "n/a";
+      $("fc-title").textContent = "Forecast unavailable";
+      $("fc-text").textContent = err.message; $("fc-probs").innerHTML = ""; $("fc-actions").innerHTML = ""; $("fc-src").textContent = "";
+    }
+  }
+
+  function renderForecast(fc) {
+    const a = state.area, rl = a.discharge.return_levels;
+    const peaks = fc.member_peaks.map((p) => p.q).sort((x, y) => x - y);
+    const n = peaks.length, pctl = (p) => peaks[Math.min(n - 1, Math.floor(p * n))];
+    const chance = (q) => fc.member_peaks.filter((p) => p.q >= q).length / n;
+    const likely = pctl(0.5), worst = pctl(0.9);
+    const likelyDate = fc.member_peaks.slice().sort((x, y) => Math.abs(x.q - likely) - Math.abs(y.q - likely))[0].date;
+    $("fc-days").textContent = fc.time.length - 1;
+
+    const probs = [["2", "2-year flood"], ["10", "10-year flood"], ["100", "100-year flood"]].map(([T, label]) => ({ T, label, p: chance(rl[T]) }));
+    $("fc-probs").innerHTML = probs.map((x) => `<div class="prob ${x.p >= 0.2 ? "hot" : ""}"><span>${x.p === 0 ? "<2" : Math.round(x.p * 100)}%</span><small>chance of a ${x.label}</small></div>`).join("");
+
+    const T = returnPeriod(likely), Tw = returnPeriod(worst);
+    const p2 = probs[0].p;
+    const badge = $("fc-badge");
+    if (p2 >= 0.5) { badge.className = "badge severe"; badge.textContent = "Flood likely"; }
+    else if (p2 >= 0.2) { badge.className = "badge moderate"; badge.textContent = "Watch"; }
+    else { badge.className = "badge common"; badge.textContent = "Low risk"; }
+    $("fc-title").textContent = p2 >= 0.2 ? `${Math.round(p2 * 100)}% of forecasts reach flood level` : "No flood expected";
+
+    const rating = a.rating;
+    const hLikely = rating ? qToStage(likely) : null, hWorst = rating ? qToStage(worst) : null;
+    $("fc-text").innerHTML = `Most likely peak: <strong>${fmt(likely, 0)} m³/s</strong> around ${niceDate(likelyDate)}`
+      + (rating ? `, about <strong>${fmt(hLikely)} m</strong> above normal (${tText(T)}).` : ".")
+      + ` In the worst 10% of forecasts the river reaches ${fmt(worst, 0)} m³/s` + (rating ? ` (${fmt(hWorst)} m, ${tText(Tw)}).` : ".");
+    const acts = $("fc-actions"); acts.innerHTML = "";
+    if (rating) for (const [label, h] of [["Show likely peak", hLikely], ["Show worst case", hWorst]]) {
+      const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.dataset.h = h;
+      b.innerHTML = `${label} <small>${fmt(h)} m</small>`; b.onclick = () => animateTo(h); acts.append(b);
+    }
+    $("fc-src").textContent = `${fc.members}-member ${fc.source}, issued ${niceDate(fc.issued)}. Ensemble spread shows uncertainty; local rain and flash floods are not included.`;
+  }
+  function qToStage(q) {
+    const r = rating(); if (!r) return null;
+    return r.h_ref * Math.pow(Math.max(q - r.q_normal, 0) / (r.q_ref - r.q_normal), RATING_EXP);
   }
 
   // ---------------------------------------------------------------- scenarios & history math
@@ -211,7 +271,7 @@
     if (T < 50) return { cls: "severe", label: "Severe" };
     return { cls: "extreme", label: "Extreme" };
   }
-  const tText = (T) => (T == null ? "" : !isFinite(T) || T > 10000 ? "rarer than 1-in-10,000 yr" : T < 1.05 ? "most years" : `≈ 1-in-${T < 10 ? T.toFixed(1) : Math.round(T)}-year`);
+  const tText = (T) => (T == null ? "" : !isFinite(T) || T > 10000 ? "rarer than 1-in-10,000 yr" : T < 1.05 ? "a typical flow" : `≈ 1-in-${T < 10 ? T.toFixed(1) : Math.round(T)}-year`);
 
   function setupScenarios() {
     const a = state.area, r = rating();
@@ -481,7 +541,7 @@
       : `Satellites never saw it under water (1984–2021), so flooding here <strong>would be unprecedented</strong>.`);
     else {
       const q = stageToQ(h), T = returnPeriod(q);
-      say = `Stays dry until the main river rises <strong>${fmt(h)} m</strong> above normal (${fmt(h - s)} m more than this scenario)${T ? `, ${tText(T)} flood` : ""}. ` + (o ? `It was seen under water ${o}% of the time since 1984.` : "");
+      say = `Stays dry until the main river rises <strong>${fmt(h)} m</strong> above normal (${fmt(h - s)} m more than this scenario)${T && T >= 1.05 ? `, ${tText(T)} flood` : ""}. ` + (o ? `It was seen under water ${o}% of the time since 1984.` : "");
     }
     set("say", say);
     const btn = node.querySelector(".sar-btn"), out = node.querySelector(".sar-out");

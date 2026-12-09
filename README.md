@@ -7,6 +7,10 @@ Every scenario is checked against **historical records** to answer two questions
 * **Has this happened here before?** It compares the scenario with the years the river actually got that high, and with the ground satellites saw under water from 1984 to 2021.
 * **How severe is it?** It gives a return period ("≈ 1-in-25-year") and a severity class, and splits the flooded land into *flooded before* and *never seen wet*.
 
+It also **predicts**. The panel's *Forecast* section reads the Copernicus GloFAS 51-member ensemble river-flow forecast
+for the next 30 days. It gives the chance of a 2-, 10- or 100-year flood, the most likely and worst-case (90th percentile) peak with its date,
+and one click to show either peak as water on the map.
+
 The Sentinel-1 SAR / TCEV anomaly method of Ta et al. (2026), which this repo started as a reproduction of,
 is kept as the point-level radar history ("flood-like radar anomalies at this spot since 2015").
 
@@ -71,12 +75,30 @@ terrain tiles (AWS Terrarium, ~30 m)      JRC water occurrence 1984–2021      
   Scores ≥ 0.95 are anomalies and ≥ 0.99 are severe.
 * **Front end (`web/`).** MapLibre GL 5 with 3D terrain. All flood maths for the slider runs in the browser on the grids the server sends, so it reacts instantly.
 
+## Validation against real floods
+
+`python -m floodtwin.validate` compares the model with official Copernicus EMS flood maps.
+Results are in [docs/validation.md](docs/validation.md). The *blind* row uses only the GloFAS river-flow peak, with no knowledge of the flood map:
+
+| Event | Blind prediction F1 | Best single level F1 | History-only F1 |
+|---|---|---|---|
+| Montería, Colombia, Feb 2026 (EMSR865) | 0.39 (GloFAS: ≈1-in-9-yr flow) | 0.40 | 0.03 |
+| Larissa, Greece, Storm Daniel 2023 (EMSR692) | 0.41 (GloFAS: ≈1-in-780-yr flow) | 0.54 | 0.03 |
+
+What this means:
+* Estimating the water level from river flow works: Montería's blind level gets almost the best F1 possible for the terrain model.
+* The remaining error comes from the terrain-only model: SRTM roofs and trees, rain falling directly on the plain (Daniel), and drainage works.
+* Satellite history alone almost completely misses these floods. That is why the "never seen wet" share in the app is high.
+
+To rerun, download the CEMS products into `cache/cems/`. The file names and URLs are in `floodtwin/validate.py`.
+
 ## Data sources (all public, no API keys)
 
 * Terrain: AWS Terrain Tiles (Terrarium), from SRTM, ALOS and other DEMs
 * Imagery: Esri World Imagery
 * Historical surface water: EC JRC Global Surface Water v1.4 occurrence (Pekel et al. 2016)
-* River flow: Copernicus GloFAS v4 reanalysis via the Open-Meteo Flood API
+* River flow: Copernicus GloFAS v4 reanalysis and 51-member ensemble forecast via the Open-Meteo Flood API
+* Validation: Copernicus EMS Rapid Mapping delineations (EMSR865, EMSR692)
 * Buildings and place search: © OpenStreetMap contributors (Overpass, Nominatim)
 * Sentinel-1 GRD: Google Earth Engine (optional)
 
@@ -96,7 +118,7 @@ python -m pytest -q
 ```
 
 The tests are offline. They cover HAND in a synthetic valley, depression spill levels, reach scaling, unknown cells,
-Gumbel L-moments, the rating curve, calibration, and TCEV flagging a flood-like SAR drop.
+Gumbel L-moments, the rating curve, calibration, forecast parsing, validation scores, and TCEV flagging a flood-like SAR drop.
 
 ## Reference
 

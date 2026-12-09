@@ -28,7 +28,7 @@ import urllib.parse
 import urllib.error
 import urllib.request
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 
 import numpy as np
 
@@ -201,4 +201,45 @@ def link_stage_to_discharge(calibration: dict, discharge: dict | None) -> dict |
         "exponent": RATING_EXPONENT,
         "gumbel": {"loc": loc, "scale": scale},
         "stage_for_return_period": levels,
+    }
+
+
+def ensemble_forecast(lon: float, lat: float, days: int = 30) -> dict | None:
+    """
+    GloFAS 51-member ensemble river-flow forecast for the record's river cell (Open-Meteo Flood API).
+    Cached per hour; each member's peak flow and date are what the UI turns into water levels.
+    """
+    now = datetime.now(timezone.utc)
+    q = urllib.parse.urlencode({"latitude": f"{lat:.4f}", "longitude": f"{lon:.4f}",
+                                "daily": "river_discharge", "forecast_days": days, "ensemble": "true"})
+    try:
+        data = _get_json(f"{GLOFAS_URL}?{q}", f"forecast_{lat:.3f}_{lon:.3f}_{now:%Y%m%d%H}.json")
+    except Exception as e:
+        print(f"[history] forecast unavailable: {e}")
+        return None
+    daily = data["daily"]
+    times = daily["time"]
+    members = [k for k in daily if k.startswith("river_discharge_member")] or ["river_discharge"]
+    if "river_discharge" in daily and members[0] != "river_discharge":
+        members = ["river_discharge"] + members  # the control run is a member too
+    m = np.array([[np.nan if v is None else v for v in daily[k]] for k in members], dtype=float)
+    ok = np.isfinite(m).any(axis=1)
+    m = m[ok]
+    if m.size == 0:
+        return None
+    today = now.date().isoformat()
+    future = np.array([t >= today for t in times])
+    if not future.any():
+        return None
+    mf = np.where(future[None, :], m, np.nan)
+    peak_idx = np.nanargmax(mf, axis=1)
+    peaks = [{"q": round(float(mf[i, j]), 2), "date": times[j]} for i, j in enumerate(peak_idx)]
+    pct = lambda p: [None if not np.isfinite(v) else round(float(v), 2) for v in np.nanpercentile(m, p, axis=0)]
+    return {
+        "issued": times[0] if not future[0] else today,
+        "source": "Copernicus GloFAS v4 ensemble forecast via Open-Meteo",
+        "members": int(m.shape[0]),
+        "time": times,
+        "p10": pct(10), "p50": pct(50), "p90": pct(90),
+        "member_peaks": peaks,
     }

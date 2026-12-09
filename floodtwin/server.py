@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import analysis
+from . import analysis, history
 from .sar import history as sar_history
 from .tiles import CACHE_DIR, USER_AGENT
 
@@ -124,6 +124,15 @@ def buildings(west: float, south: float, east: float, north: float):
                                      "name": tags.get("name")},
                       "geometry": {"type": "Polygon", "coordinates": [ring]}})
     return {"type": "FeatureCollection", "features": feats}
+
+
+@app.get("/api/forecast")
+def forecast(lon: float = Query(..., ge=-180, le=180), lat: float = Query(..., ge=-80, le=80)):
+    """Ensemble river-flow forecast at a GloFAS river cell (use the area's discharge station)."""
+    fc = history.ensemble_forecast(lon, lat)
+    if fc is None:
+        raise HTTPException(502, "No river-flow forecast is available for this river right now")
+    return fc
 
 
 @app.get("/api/sar/status")
