@@ -14,9 +14,11 @@ is kept as the point-level radar history ("flood-like radar anomalies at this sp
 
 ```bash
 pip install -r requirements.txt
-uvicorn floodtwin.server:app --port 8000
-# open http://127.0.0.1:8000
+python -m floodtwin        # starts the server and opens http://127.0.0.1:8000 in your browser
 ```
+
+If port 8000 is busy (for example, an old server is still running), it moves to the next free port and prints the address.
+Run it from the project folder. `python -m floodtwin` works even when the `uvicorn` command isn't on your PATH.
 
 Click anywhere on the map, search for a place, or pick one of the four documented flood regions.
 Building a new area takes about 10 s the first time. Afterwards the area is cached in `cache/`.
