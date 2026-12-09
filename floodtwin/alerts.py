@@ -76,7 +76,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="python -m floodtwin.alerts")
     ap.add_argument("--threshold", type=float, default=0.3, help="alert when P(10-year flood) ≥ this (default 0.3)")
     ap.add_argument("--notify", action="store_true", help="show a Windows notification for places on alert")
+    ap.add_argument("--log", help="append output to this file (for windowless scheduled runs via pythonw)")
     args = ap.parse_args()
+    if args.log:  # pythonw has no console: send all output to the log file
+        sys.stdout = sys.stderr = open(args.log, "a", encoding="utf-8", buffering=1)
     places = load_places()
     if not places:
         print("No saved places yet. Use the Save button in the app to add some.")
@@ -115,7 +118,8 @@ def notify(title: str, text: str) -> None:
         "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($t))"
     )
     try:
-        subprocess.run(["powershell", "-NoProfile", "-Command", ps], timeout=30, check=False, capture_output=True)
+        subprocess.run(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps], timeout=30, check=False,
+                       capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception as e:
         print(f"[alerts] notification failed: {e}")
 

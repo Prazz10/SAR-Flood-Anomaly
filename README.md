@@ -59,8 +59,9 @@ python -m floodtwin.alerts --threshold 0.3 # exit code 2 if any place has ≥ 30
 ```
 
 `--notify` also shows a Windows notification for places on alert.
-On this machine a daily Task Scheduler job, **FloodTwinAlerts**, runs `scripts/floodtwin_alerts.cmd` at 07:00 and logs to `cache/alerts.log`.
-To set it up elsewhere, schedule that script; on Linux/macOS, use cron.
+On this machine a daily Task Scheduler job, **FloodTwinAlerts**, runs silently at 07:00 (no console window):
+`pythonw -m floodtwin.alerts --threshold 0.3 --notify --log cache/alerts.log`, started in the project folder.
+To set it up elsewhere, schedule that same command; on Linux/macOS, use cron.
 To remove it: `Unregister-ScheduledTask -TaskName FloodTwinAlerts` (PowerShell).
 
 ## What you see
