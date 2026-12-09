@@ -1,5 +1,7 @@
 # FloodTwin — see how a flood would spread over a place, and whether it has happened before
 
+📄 **Illustrated overview (PDF):** [docs/FloodTwin_Overview.pdf](docs/FloodTwin_Overview.pdf). It covers what is included, how the system works, the models, validation results and how to run it.
+
 FloodTwin renders any location as a **3D model**: satellite imagery draped on terrain, with 3D buildings.
 You raise the water and watch it spread over the streets, fields and buildings.
 Every scenario is checked against **historical records** to answer two questions:

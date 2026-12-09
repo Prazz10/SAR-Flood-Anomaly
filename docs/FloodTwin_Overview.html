@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FloodTwin: System Overview</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  :root { --ink: #14202c; --muted: #5b6b7a; --line: #d9e1e8; --accent: #1f6fd1; --accent-2: #f2683c; --soft: #f3f7fb; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font: 10.2pt/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color: var(--ink); }
+  h1, h2, h3 { line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 16pt; margin: 0 0 8px; padding-top: 2px; }
+  h2 .num { color: var(--accent); margin-right: 6px; }
+  h3 { font-size: 11.5pt; margin: 14px 0 4px; }
+  p { margin: 0 0 8px; }
+  ul { margin: 4px 0 8px; padding-left: 18px; }
+  li { margin-bottom: 3px; }
+  small, .muted { color: var(--muted); }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9pt; background: var(--soft); padding: 1px 4px; border-radius: 3px; }
+  pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: 8.8pt; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 6px 0 10px; white-space: pre-wrap; }
+  .page { page-break-after: always; break-after: page; }
+  .page:last-child { page-break-after: auto; break-after: auto; }
+  .avoid { break-inside: avoid; page-break-inside: avoid; }
+  figure { margin: 8px 0 12px; break-inside: avoid; }
+  figure img { width: 100%; border-radius: 6px; border: 1px solid var(--line); display: block; }
+  figcaption { font-size: 8.8pt; color: var(--muted); margin-top: 4px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 9.2pt; break-inside: avoid; }
+  th, td { text-align: left; padding: 5px 7px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .eq { font-family: Cambria, "Times New Roman", serif; font-style: italic; font-size: 11pt; background: var(--soft); border-left: 3px solid var(--accent); padding: 5px 10px; margin: 6px 0 8px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; break-inside: avoid; }
+  .card h3 { margin-top: 0; }
+  .tag { display: inline-block; font-size: 7.8pt; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; padding: 1px 6px; border-radius: 4px; background: #e6f0fb; color: var(--accent); margin-right: 4px; }
+  .tag.o { background: #fdeee7; color: #b8461c; }
+  .callout { background: #fff7ec; border: 1px solid #f5d9b5; border-radius: 8px; padding: 8px 11px; margin: 8px 0 12px; break-inside: avoid; }
+
+  /* cover */
+  .cover { display: flex; flex-direction: column; min-height: 262mm; }
+  .cover .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 13pt; color: var(--accent); }
+  .cover .logo { width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: linear-gradient(135deg, #7fd0ff, #1f6fd1); }
+  .cover h1 { font-size: 30pt; margin: 22mm 0 6px; }
+  .cover .sub { font-size: 13pt; color: var(--muted); max-width: 150mm; }
+  .cover figure { margin-top: 12mm; }
+  .cover .meta { margin-top: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: 9pt; color: var(--muted); border-top: 1px solid var(--line); padding-top: 8px; }
+  .cover .meta b { display: block; color: var(--ink); font-size: 10pt; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 14px; }
+  .kpi { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .kpi b { display: block; font-size: 17pt; color: var(--accent); line-height: 1.1; }
+  .kpi span { font-size: 8.6pt; color: var(--muted); }
+  svg text { font-family: "Segoe UI", system-ui, sans-serif; }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ COVER -->
+<section class="page cover">
+  <div class="brand"><span class="logo"></span>FloodTwin</div>
+  <h1>A 3D flood digital twin with historical evidence</h1>
+  <p class="sub">See how water would spread over any place on Earth, whether it has happened there before, how severe it would be, and whether it is coming in the next 30 days.</p>
+  <figure>
+    <img src="img/river.jpg" alt="FloodTwin showing a simulated 10-year river flood over Montería, Colombia, on 3D terrain">
+    <figcaption>Montería, Colombia: a 1-in-10-year flood of the Sinú river (3.5 m above normal) on 3D terrain, with the control panel.</figcaption>
+  </figure>
+  <div class="meta">
+    <div><b>What's in this document</b>Features · how the system works · models · validation · data · how to run</div>
+    <div><b>Repository</b>github.com/Prazz10/SAR-Flood-Anomaly<br>branch <code>main</code></div>
+    <div><b>Version</b>December 2026<br>Built on Ta et al. (2026), Remote Sens. 18, 3323</div>
+  </div>
+</section>
+
+<!-- ============================================================ 1. AT A GLANCE -->
+<section class="page">
+  <h2><span class="num">1</span>What FloodTwin is</h2>
+  <p>FloodTwin turns a place into an interactive 3D model: satellite imagery draped over terrain, with 3D buildings. You raise the river or drop a storm on it and watch where the water goes: which streets, fields, buildings, hospitals and schools go under, and how many people live there.</p>
+  <p>Each scenario is checked against <b>historical records</b>: 40 years of river flow, 86 years of rainfall and 38 years of satellite water observations. The app tells you whether the scenario has happened before, in which years, and how rare it is. A <b>forecast</b> gives the chance of a flood in the coming weeks. The project began as a reproduction of the Sentinel-1 SAR / TCEV anomaly method of Ta et al. (2026); that method is kept as the app's <b>radar history</b>.</p>
+
+  <div class="kpis">
+    <div class="kpi"><b>Any place</b><span>search, click, or 6 documented floods incl. Assam, India</span></div>
+    <div class="kpi"><b>3 records</b><span>river flow 1984–, rain 1940–, satellite water 1984–2021</span></div>
+    <div class="kpi"><b>2 forecasts</b><span>51-member river (30 days) and rain (15 days) ensembles</span></div>
+    <div class="kpi"><b>Validated</b><span>against Copernicus EMS maps of 2 real floods</span></div>
+  </div>
+
+  <h3>Everything that's included</h3>
+  <table>
+    <tr><th style="width:28%">Feature</th><th>What it does</th></tr>
+    <tr><td><b>3D place rendering</b></td><td>Esri satellite imagery on Copernicus/AWS terrain with adjustable height exaggeration, OpenStreetMap 3D buildings, place search, and a <i>Places</i> menu of documented floods.</td></tr>
+    <tr><td><b>River flood simulation</b></td><td>A water-level slider and play button animate the river rising. Water depth is shaded on the terrain. Each river in the area rises to its own level for the same return period.</td></tr>
+    <tr><td><b>Rain flood simulation</b></td><td>A 3-day rainfall slider fills the land's hollows with runoff from their catchments. Combined with river water, the map shows the deeper of the two.</td></tr>
+    <tr><td><b>"Has this happened before?"</b></td><td>Return period and severity badge. Lists the years the river or the rain reached this level, and the most recent date. Splits the flooded land into <i>flooded before</i> and <i>never seen wet</i>.</td></tr>
+    <tr><td><b>Forecast</b></td><td>Chance of a 2-, 10- or 100-year flow in the next 30 days. Likely and worst-case peaks with dates. Wettest 3 days in the next 15. One click shows any of these as water on the map.</td></tr>
+    <tr><td><b>Who is affected</b></td><td>People in flooded areas, buildings reached, km of road under water, and named hospitals, schools, fire/police stations, shelters and utilities reached.</td></tr>
+    <tr><td><b>Point inspector</b></td><td>Click any spot for its elevation, height above the stream, water depth, satellite water history, and the level at which it would start to flood.</td></tr>
+    <tr><td><b>Radar history (TCEV)</b></td><td>For a clicked spot, every Sentinel-1 radar pass since 2015–17 is scored against the same season in other years. Flood-like anomalies are listed with dates.</td></tr>
+    <tr><td><b>Save &amp; share</b></td><td>Printable one-page report with map snapshot. Depth grid as GeoTIFF and depth zones as GeoJSON (QGIS/ArcGIS).</td></tr>
+    <tr><td><b>Watchlist &amp; alerts</b></td><td>☆ Save places to a watchlist with live forecast badges. A silent daily task (07:00) shows a Windows notification when a place has ≥ 30% chance of a 10-year flood.</td></tr>
+    <tr><td><b>Validation</b></td><td><code>python -m floodtwin.validate</code> compares the model and the radar method with official Copernicus EMS flood maps.</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ 2. HOW IT WORKS -->
+<section class="page">
+  <h2><span class="num">2</span>How the system works</h2>
+  <p>FloodTwin is a Python (FastAPI) server and a browser app (MapLibre GL). When you pick a place, the server downloads the public data for an 8 km square (2–16 km selectable), traces the terrain's drainage, and fetches the historical records. It sends everything to the browser as compact grids. All flood maths for the sliders then runs <b>in the browser</b>, so moving a slider updates the map instantly.</p>
+
+  <figure class="avoid">
+  <svg viewBox="0 0 900 474" width="100%" role="img" aria-label="FloodTwin architecture: public data sources feed the Python server modules, which send grids and records to the browser app">
+    <defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a8a99"/></marker>
+    </defs>
+    <!-- column headers -->
+    <text x="110" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#14202c">Public data</text>
+    <text x="450" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#14202c">Python server (floodtwin/)</text>
+    <text x="785" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#14202c">Browser (web/)</text>
+
+    <!-- sources -->
+    <g font-size="11.5" fill="#14202c">
+      <rect x="10" y="38" width="200" height="40" rx="7" fill="#eef4fb" stroke="#b9cde3"/><text x="20" y="55">Terrain: Copernicus GLO-30</text><text x="20" y="70" fill="#5b6b7a" font-size="10.5">AWS Terrarium as fallback</text>
+      <rect x="10" y="86" width="200" height="40" rx="7" fill="#eef4fb" stroke="#b9cde3"/><text x="20" y="103">Satellite water 1984–2021</text><text x="20" y="118" fill="#5b6b7a" font-size="10.5">EC JRC Global Surface Water</text>
+      <rect x="10" y="134" width="200" height="40" rx="7" fill="#eef4fb" stroke="#b9cde3"/><text x="20" y="151">River flow 1984– &amp; forecast</text><text x="20" y="166" fill="#5b6b7a" font-size="10.5">Copernicus GloFAS (Open-Meteo)</text>
+      <rect x="10" y="182" width="200" height="40" rx="7" fill="#eef4fb" stroke="#b9cde3"/><text x="20" y="199">Rain 1940– &amp; forecast</text><text x="20" y="214" fill="#5b6b7a" font-size="10.5">ERA5 + ECMWF ensemble</text>
+      <rect x="10" y="230" width="200" height="40" rx="7" fill="#eef4fb" stroke="#b9cde3"/><text x="20" y="247">Population</text><text x="20" y="262" fill="#5b6b7a" font-size="10.5">Meta HRSL 30 m (AWS)</text>
+      <rect x="10" y="278" width="200" height="40" rx="7" fill="#eef4fb" stroke="#b9cde3"/><text x="20" y="295">Buildings, facilities, roads</text><text x="20" y="310" fill="#5b6b7a" font-size="10.5">OpenStreetMap (Overpass)</text>
+      <rect x="10" y="326" width="200" height="40" rx="7" fill="#eef4fb" stroke="#b9cde3"/><text x="20" y="343">Sentinel-1 radar (optional)</text><text x="20" y="358" fill="#5b6b7a" font-size="10.5">Google Earth Engine</text>
+      <rect x="10" y="374" width="200" height="40" rx="7" fill="#eef4fb" stroke="#b9cde3"/><text x="20" y="391">Imagery &amp; 3D terrain tiles</text><text x="20" y="406" fill="#5b6b7a" font-size="10.5">loaded by the browser directly</text>
+      <rect x="10" y="422" width="200" height="40" rx="7" fill="#fdf1ea" stroke="#efc4ad"/><text x="20" y="439">Copernicus EMS flood maps</text><text x="20" y="454" fill="#5b6b7a" font-size="10.5">validation only</text>
+    </g>
+
+    <!-- server modules -->
+    <g font-size="11.5" fill="#14202c">
+      <rect x="300" y="38" width="300" height="88" rx="8" fill="#ffffff" stroke="#1f6fd1" stroke-width="1.5"/>
+      <text x="312" y="57" font-weight="700">tiles.py → terrain.py</text>
+      <text x="312" y="74" font-size="10.5">Mosaic terrain + water history on one grid</text>
+      <text x="312" y="89" font-size="10.5">Priority-flood: drainage, streams, HAND,</text>
+      <text x="312" y="104" font-size="10.5">hollows (spill levels), river assignment</text>
+      <text x="312" y="119" font-size="10.5" fill="#5b6b7a">→ the flood level of every cell</text>
+
+      <rect x="300" y="134" width="300" height="88" rx="8" fill="#ffffff" stroke="#1f6fd1" stroke-width="1.5"/>
+      <text x="312" y="153" font-weight="700">history.py</text>
+      <text x="312" y="170" font-size="10.5">Annual peaks → Gumbel return periods</text>
+      <text x="312" y="185" font-size="10.5">Calibrate level ↔ flow from satellite water</text>
+      <text x="312" y="200" font-size="10.5">River &amp; rain ensemble forecasts</text>
+      <text x="312" y="215" font-size="10.5" fill="#5b6b7a">→ "how rare, which years, what's coming"</text>
+
+      <rect x="300" y="230" width="300" height="64" rx="8" fill="#ffffff" stroke="#1f6fd1" stroke-width="1.5"/>
+      <text x="312" y="249" font-weight="700">exposure.py · analysis.py</text>
+      <text x="312" y="266" font-size="10.5">People per cell, facilities, roads;</text>
+      <text x="312" y="281" font-size="10.5">assemble + cache the area; export files</text>
+
+      <rect x="300" y="302" width="300" height="64" rx="8" fill="#ffffff" stroke="#1f6fd1" stroke-width="1.5"/>
+      <text x="312" y="321" font-weight="700">sar/ (features, tcev, history)</text>
+      <text x="312" y="338" font-size="10.5">Ta et al. 2026: TCEV fit per season,</text>
+      <text x="312" y="353" font-size="10.5">score every pass → radar anomalies</text>
+
+      <rect x="300" y="380" width="145" height="82" rx="8" fill="#ffffff" stroke="#1f6fd1" stroke-width="1.5"/>
+      <text x="310" y="397" font-weight="700">alerts.py</text>
+      <text x="310" y="410" font-size="10.5">Watchlist; daily</text>
+      <text x="310" y="425" font-size="10.5">check at 07:00;</text>
+      <text x="310" y="440" font-size="10.5">Windows</text>
+      <text x="310" y="455" font-size="10.5">notification</text>
+
+      <rect x="455" y="380" width="145" height="82" rx="8" fill="#fff8f4" stroke="#f2683c" stroke-width="1.5"/>
+      <text x="465" y="397" font-weight="700">validate.py</text>
+      <text x="465" y="410" font-size="10.5">Rasterise CEMS</text>
+      <text x="465" y="425" font-size="10.5">maps; F1 / IoU;</text>
+      <text x="465" y="440" font-size="10.5">radar detection</text>
+      <text x="465" y="455" font-size="10.5">→ docs/validation</text>
+    </g>
+
+    <!-- browser -->
+    <g font-size="11.5" fill="#14202c">
+      <rect x="690" y="38" width="200" height="328" rx="10" fill="#0e141c"/>
+      <text x="704" y="62" font-weight="700" fill="#ffffff">MapLibre GL 5 · app.js</text>
+      <text x="704" y="88" fill="#cfe3ff" font-size="10.8">• 3D terrain + imagery</text>
+      <text x="704" y="108" fill="#cfe3ff" font-size="10.8">• river &amp; rain sliders:</text>
+      <text x="716" y="124" fill="#cfe3ff" font-size="10.8">depth per cell, live</text>
+      <text x="704" y="144" fill="#cfe3ff" font-size="10.8">• buildings, roads,</text>
+      <text x="716" y="160" fill="#cfe3ff" font-size="10.8">facilities, people</text>
+      <text x="704" y="180" fill="#cfe3ff" font-size="10.8">• verdict, years, badge</text>
+      <text x="704" y="200" fill="#cfe3ff" font-size="10.8">• forecast panel</text>
+      <text x="704" y="220" fill="#cfe3ff" font-size="10.8">• point inspector</text>
+      <text x="704" y="240" fill="#cfe3ff" font-size="10.8">• radar history button</text>
+      <text x="704" y="260" fill="#cfe3ff" font-size="10.8">• Places &amp; watchlist</text>
+      <text x="704" y="280" fill="#cfe3ff" font-size="10.8">• report, GeoTIFF,</text>
+      <text x="716" y="296" fill="#cfe3ff" font-size="10.8">GeoJSON export</text>
+      <text x="704" y="330" fill="#8fa3b8" font-size="10">server.py serves the app</text>
+      <text x="704" y="345" fill="#8fa3b8" font-size="10">and /api/* on :8000</text>
+    </g>
+
+    <!-- arrows sources -> server -->
+    <g stroke="#7a8a99" stroke-width="1.4" fill="none" marker-end="url(#arr)">
+      <path d="M210,58 L298,70"/><path d="M210,106 L298,96"/>
+      <path d="M210,154 L298,170"/><path d="M210,202 L298,190"/>
+      <path d="M210,250 L298,258"/><path d="M210,298 L298,272"/>
+      <path d="M210,346 L298,334"/>
+      <path d="M210,442 L282,442 L282,468 L527,468 L527,464"/>
+      <!-- server -> browser -->
+      <path d="M600,82 L688,110"/><path d="M600,178 L688,180"/><path d="M600,262 L688,240"/><path d="M600,334 L688,300"/>
+      <!-- imagery direct -->
+      <path d="M210,394 L252,394 L252,372 L640,372 L688,352"/>
+    </g>
+  </svg>
+  <figcaption>Figure 1. Data flows left to right. The server prepares one area at a time (cached in <code>cache/</code>). The browser does all interactive flood maths, so sliders respond instantly.</figcaption>
+  </figure>
+
+  <h3>What happens when you open a place</h3>
+  <ol>
+    <li><b>Grid.</b> A square around the point is mapped to Web-Mercator pixels at zoom 13 (≈ 15–19 m cells). A 25% margin is added so rivers entering from outside are traced correctly.</li>
+    <li><b>Terrain.</b> Copernicus GLO-30 elevation is read with HTTP range requests (only the needed pixels), lightly smoothed, and run through one <i>priority-flood</i> pass.</li>
+    <li><b>Hydrology.</b> That pass gives flow directions, catchment areas, the stream network, the hollows and their spill levels, and HAND for every cell (section 3).</li>
+    <li><b>History.</b> The main river's daily flow since 1984 and the area's rainfall since 1940 are fetched. Annual peaks are fitted with a Gumbel distribution, and other major rivers get their own records.</li>
+    <li><b>Exposure.</b> People per cell (HRSL) are computed. Buildings, facilities and roads are fetched from OpenStreetMap.</li>
+    <li><b>Browser.</b> The grids arrive as compact binary. Every slider move recomputes depth per cell, buildings, people, roads, facilities and the verdict in milliseconds.</li>
+  </ol>
+</section>
+
+<!-- ============================================================ 3. MODELS -->
+<section>
+  <h2><span class="num">3</span>The models, in plain terms</h2>
+
+  <div class="card">
+    <h3><span class="tag">River</span>Height Above Nearest Drainage (HAND)</h3>
+    <p>Every cell drains along the terrain to some stream. HAND is how far the cell sits above the water in that stream. When the river rises by <i>h</i>, every cell less than <i>h</i> above its stream floods. This is the terrain-only method behind NOAA's operational HAND flood maps: it shows <i>where</i> water can reach, not how fast.</p>
+    <div class="eq">depth = f · (h − level) + pond,  &nbsp; for cells with level &lt; h</div>
+    <ul>
+      <li><b>level</b>: the rise at which the cell starts to flood. Cells in a hollow only flood once water reaches the hollow's spill point.</li>
+      <li><b>pond</b>: the extra depth inside a filled hollow.</li>
+      <li><b>f (reach factor)</b>: a 1 km² ditch doesn't rise as much as the main river. Its share is √(catchment / main-river catchment), from Q ∝ A<sup>0.8</sup> and stage ∝ Q<sup>0.6</sup>.</li>
+    </ul>
+  </div>
+
+  <div class="grid2" style="margin-top:10px">
+    <div class="card">
+      <h3><span class="tag">Rivers</span>Every river at its own level</h3>
+      <p>Other major rivers in the area get their own flow record. For the same return period <i>T</i>, each one rises by the river-shape relation of Leopold &amp; Maddock (depth ∝ Q<sup>0.4</sup>):</p>
+      <div class="eq">h<sub>river</sub> = h<sub>main</sub> · (ΔQ<sub>river</sub>(T) / ΔQ<sub>main</sub>(T))<sup>0.4</sup></div>
+      <p class="muted">ΔQ = flow above normal. At Montería, a 10-year flood raises the Sinú 3.5 m and its tributary 0.9 m.</p>
+    </div>
+    <div class="card">
+      <h3><span class="tag">Rain</span>Hollow-filling (ponding) model</h3>
+      <p>Each hollow not on a stream collects the runoff from everything that drains into it. Runoff is 50% of a 3-day rain total. The hollow fills from the bottom up until the runoff volume is stored or it is full:</p>
+      <div class="eq">V = C · R · A<sub>catchment</sub> = Σ max(0, pond<sub>i</sub> − d) · A<sub>cell</sub></div>
+      <p class="muted">Solved for the drawdown <i>d</i> of each hollow. Water spilling out of a full hollow isn't yet routed onward.</p>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:10px">
+    <div class="card">
+      <h3><span class="tag">History</span>Return periods &amp; "happened before"</h3>
+      <p>The largest flow of each year (GloFAS 1984–) and the largest 3-day rain of each year (ERA5 1940–) are fitted with a Gumbel distribution using L-moments:</p>
+      <div class="eq">T = 1 / (1 − exp(−exp(−(x − μ)/σ)))</div>
+      <p>The app also lists every year whose peak reached the scenario, so you can see exactly <i>when</i> it happened.</p>
+    </div>
+    <div class="card">
+      <h3><span class="tag">Calibration</span>Linking water level to river flow</h3>
+      <p>Ground that satellites saw wet between 1984 and 2021 tells how high the largest flood of that period reached: the 90th percentile of the flood level of those cells. That level is tied to the largest flow of the period. Other flows follow a Manning rating curve:</p>
+      <div class="eq">h = h<sub>ref</sub> · ((Q − Q<sub>normal</sub>) / (Q<sub>ref</sub> − Q<sub>normal</sub>))<sup>0.6</sup></div>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:10px">
+    <div class="card">
+      <h3><span class="tag">Forecast</span>Ensembles = honest uncertainty</h3>
+      <p>The river forecast (GloFAS, 51 members, 30 days) and the rain forecast (ECMWF, 51 members, 15 days) are each run 51 times from slightly different starting weather. The chance of a 10-year flood is the share of members whose peak exceeds the 10-year flow. "Likely" is the median member and "worst case" the 90th percentile.</p>
+    </div>
+    <div class="card">
+      <h3><span class="tag o">Radar</span>Sentinel-1 TCEV anomalies (Ta et al. 2026)</h3>
+      <p>Open water is dark to radar. For each pass at a spot, the radar values from the same season in <i>other</i> years are fitted with a two-component extreme value (TCEV) distribution. The pass is then scored:</p>
+      <div class="eq">score = F<sub>TCEV</sub>(−σ<sub>VH</sub>) &nbsp; ≥ 0.95 anomaly, ≥ 0.99 severe</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ 4. WALKTHROUGH -->
+<section style="margin-top:14px">
+  <h2 class="avoid"><span class="num">4</span>A walk through the app</h2>
+  <figure>
+    <img src="img/welcome.jpg" alt="FloodTwin start screen with world map and documented-flood shortcuts">
+    <figcaption>Start screen: search a place, click anywhere on the map, or pick a documented flood. The <b>Places</b> menu keeps these shortcuts and your saved watchlist one click away.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/history.jpg" alt="Montería close-up in 'before vs. never' mode with forecast panel">
+    <figcaption><b>Before vs. never</b> mode, Montería. Blue land was seen under water by satellites in 1984–2021; orange would be flooded for the first time on record. Red buildings are reached by the water. The forecast panel (right) shows a low 30-day risk, with the likely and worst-case peaks.</figcaption>
+  </figure>
+</section>
+
+<section class="page">
+  <figure>
+    <img src="img/rain_radar.jpg" alt="Record 3-day storm over Montería with the point inspector showing the radar anomaly history">
+    <figcaption><b>Rain + radar.</b> The 1992 record storm (103 mm in 3 days, ≈ 1-in-86-year) is added to the 10-year river flood. Clicking a spot opens the inspector: elevation, height above the stream, depth, and the Sentinel-1 radar history at that point, including an anomaly on 20 Feb 2026 during the Córdoba floods.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/silchar.jpg" alt="Silchar, Assam: 10-year river flood plus 10-year storm, with flooded roads and facilities">
+    <figcaption><b>Silchar, Assam, India.</b> A 10-year Barak river flood plus a 10-year storm (337 mm in 3 days): 130 km of road under water (red lines), 15 km² deeper than 1.5 m, and 2 of 19 critical places reached, Nightingale Hospital and Rangirkhari Police Outpost. The river reached this flow in 4 of 30 years, most recently on 25 Aug 2024.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================ 5. VALIDATION -->
+<section class="page">
+  <h2><span class="num">5</span>Does it work? Validation against real floods</h2>
+  <p>The model was compared with official <b>Copernicus Emergency Management Service</b> flood maps of two events. The CEMS "flooded area" and "flood trace" polygons were rasterised onto FloodTwin's grid inside the mapped area; permanent water was excluded. <b>F1</b> and <b>IoU</b> measure how well the flooded areas overlap (1 = perfect).</p>
+  <table>
+    <tr><th>Method</th><th class="num">Montería, Feb 2026<br><small>EMSR865 · 142 km² evaluated</small></th><th class="num">Larissa, Sep 2023<br><small>EMSR692, Storm Daniel · 91 km²</small></th></tr>
+    <tr><td><b>Blind prediction</b>: level from the river-flow peak only, no knowledge of the map</td><td class="num">F1 0.38</td><td class="num">F1 0.41</td></tr>
+    <tr><td>Best single water level (the terrain model's ceiling)</td><td class="num">F1 0.41</td><td class="num">F1 0.55</td></tr>
+    <tr><td>Satellite history only ("floods where it was wet before")</td><td class="num">F1 0.03</td><td class="num">F1 0.03</td></tr>
+    <tr><td>How rare the river-model flow was</td><td class="num">≈ 1-in-9 years</td><td class="num">≈ 1-in-780 years</td></tr>
+    <tr><td><b>Radar TCEV</b>: anomaly flagged at points CEMS mapped as flooded</td><td class="num">8 / 8 points<br><small>on 2, 8, 14 Feb 2026</small></td><td class="num">5 / 8 points<br><small>on 12 Sep 2023</small></td></tr>
+  </table>
+  <h3>What this means</h3>
+  <ul>
+    <li><b>Level estimation works.</b> At Montería, the blind level from river flow scores almost as well as the best possible level. The river model also ranked Storm Daniel as an extreme flow.</li>
+    <li><b>The radar method finds real floods on the right dates.</b> At Montería the detections fall exactly on the three dates of the Copernicus activation.</li>
+    <li><b>Satellite history alone misses these floods</b>, which is why the terrain model adds so much.</li>
+    <li><b>The main error is over-prediction</b> (Montería precision 0.25). The terrain model floods more land than was mapped. Storm Daniel was largely rain falling directly on the plain, which a river-based model only partly captures.</li>
+  </ul>
+  <h3>Elevation data comparison</h3>
+  <table>
+    <tr><th>Elevation model</th><th class="num">Montería blind / best F1</th><th class="num">Larissa blind / best F1</th></tr>
+    <tr><td>AWS Terrain Tiles (SRTM era, ~2000)</td><td class="num">0.389 / 0.395</td><td class="num">0.409 / 0.544</td></tr>
+    <tr><td>Copernicus GLO-30 (2011–2015), <b>default</b></td><td class="num">0.380 / 0.406</td><td class="num">0.405 / 0.553</td></tr>
+  </table>
+  <p class="muted">The two elevation models perform about the same. GLO-30 is the default because it is newer and its ceiling is slightly higher. A "remove buildings from the terrain" step was deliberately left out: it would lower the ground and make the over-prediction worse. Full details: <code>docs/validation.md</code>.</p>
+</section>
+
+<!-- ============================================================ 6. DATA + RUN -->
+<section class="page">
+  <h2><span class="num">6</span>Data sources</h2>
+  <table>
+    <tr><th>Data</th><th>Source</th><th>Used for</th></tr>
+    <tr><td>Elevation</td><td>Copernicus GLO-30 DEM (AWS open data); AWS Terrain Tiles fallback</td><td>Flood model, 3D terrain</td></tr>
+    <tr><td>Satellite imagery</td><td>Esri World Imagery</td><td>Map background</td></tr>
+    <tr><td>Surface water 1984–2021</td><td>EC JRC Global Surface Water v1.4 (Landsat)</td><td>Flooded before vs. never; calibration</td></tr>
+    <tr><td>River flow 1984– and forecast</td><td>Copernicus GloFAS v4 reanalysis + 51-member ensemble, via Open-Meteo</td><td>Return periods, years, river forecast</td></tr>
+    <tr><td>Rainfall 1940– and forecast</td><td>ERA5 reanalysis + ECMWF IFS 0.25° ensemble, via Open-Meteo</td><td>Storm return periods, rain forecast</td></tr>
+    <tr><td>Population</td><td>Meta / CIESIN High Resolution Settlement Layer (30 m, AWS)</td><td>People in flooded areas</td></tr>
+    <tr><td>Buildings, facilities, roads</td><td>© OpenStreetMap contributors (Overpass community mirrors)</td><td>3D buildings, impact counts</td></tr>
+    <tr><td>Sentinel-1 GRD radar</td><td>Google Earth Engine (requires sign-in)</td><td>Radar anomaly history</td></tr>
+    <tr><td>Validation maps</td><td>Copernicus EMS Rapid Mapping (EMSR865, EMSR692)</td><td>Accuracy assessment</td></tr>
+  </table>
+
+  <h2 style="margin-top:14px"><span class="num">7</span>How to run it</h2>
+<pre>pip install -r requirements.txt
+python -m floodtwin              # opens http://127.0.0.1:8000 (or the next free port)
+
+# optional: Sentinel-1 radar history (one-time Google sign-in)
+python -c "import ee; ee.Authenticate(auth_mode='localhost', force=True)"
+
+python -m floodtwin.alerts       # check saved places now
+python -m floodtwin.validate     # rerun the validation (needs CEMS files in cache/cems/)
+python -m pytest -q              # 17 offline tests</pre>
+  <p>The daily alert is a Windows scheduled task, <b>FloodTwinAlerts</b>, that runs silently at 07:00 and logs to <code>cache/alerts.log</code>. Remove it with <code>Unregister-ScheduledTask -TaskName FloodTwinAlerts</code>.</p>
+
+  <div class="avoid">
+  <h3>Project layout</h3>
+  <table>
+    <tr><th style="width:32%">Path</th><th>Contents</th></tr>
+    <tr><td><code>floodtwin/server.py</code></td><td>Web server and API: area, forecast, rain forecast, buildings, facilities, export, places, watch, radar</td></tr>
+    <tr><td><code>floodtwin/tiles.py, terrain.py</code></td><td>Data grids; priority-flood hydrology, HAND, hollows, river assignment</td></tr>
+    <tr><td><code>floodtwin/history.py</code></td><td>River and rain records, Gumbel fits, calibration, ensemble forecasts</td></tr>
+    <tr><td><code>floodtwin/analysis.py, exposure.py</code></td><td>Area assembly and caching, per-river levels, export; people, facilities, roads</td></tr>
+    <tr><td><code>floodtwin/sar/</code></td><td>Ta et al. (2026) features C1–C9, TCEV fitting, Sentinel-1 point history</td></tr>
+    <tr><td><code>floodtwin/alerts.py, validate.py</code></td><td>Watchlist and daily alerts; validation against CEMS</td></tr>
+    <tr><td><code>web/</code></td><td>Browser app (MapLibre GL 5)</td></tr>
+    <tr><td><code>docs/</code></td><td>Validation report, this overview, paper text</td></tr>
+  </table>
+  </div>
+
+  <div class="callout">
+    <b>Limits.</b> The model is steady-state and terrain-only: it shows where water can reach, not how fast. Levees, drains, culverts, coastal surge and dam or embankment breaches (such as Silchar 2022) are not modelled. The 30 m elevation data partly includes roofs and trees. GloFAS is a model reanalysis, not a gauge. Return periods are indicative. FloodTwin is for exploration and education, <b>not for emergency, planning or insurance decisions</b>.
+  </div>
+  <p class="muted">Reference: Ta, L.; Liu, Q.; Yu, C.; Valdes-Abellan, J. "SAR Flood Anomaly Mapping Through Statistical Time-Series Feature Classification and Pixel-Wise TCEV Modeling." <i>Remote Sens.</i> 2026, 18, 3323. https://doi.org/10.3390/rs18193323</p>
+</section>
+
+</body>
+</html>
