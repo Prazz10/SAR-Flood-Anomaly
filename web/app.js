@@ -1,4 +1,4 @@
-/* FloodTwin — 3D flood digital twin front end.
+/* Jalchitra — 3D flood digital twin front end.
  *
  * The server returns, for a square area, per-cell grids on a Web-Mercator pixel window:
  *   HAND (height above nearest drainage), elevation, historical water occurrence, stream cells.
@@ -63,7 +63,7 @@
   });
   map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "bottom-right");
   map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
-  window.floodTwin = { map, state };   // handy for debugging from the console
+  window.jalchitra = { map, state };   // handy for debugging from the console
 
   const canvases = {};
   function makeCanvas(id, w, h) {
@@ -845,7 +845,7 @@
   }
 
   function sarHtml(d) {
-    if (!d.available) return `Google Earth Engine isn't connected, so the radar archive can't be read. In a terminal run <code>python -c "import ee; ee.Authenticate(auth_mode='localhost', force=True)"</code>, click Allow in the browser, then restart FloodTwin (set <code>FLOODTWIN_GEE_PROJECT</code> if your Cloud project isn't <code>sar-flood-anomaly-mapping</code>).`;
+    if (!d.available) return `Google Earth Engine isn't connected, so the radar archive can't be read. In a terminal run <code>python -c "import ee; ee.Authenticate(auth_mode='localhost', force=True)"</code>, click Allow in the browser, then restart Jalchitra (set <code>JALCHITRA_GEE_PROJECT</code> if your Cloud project isn't <code>sar-flood-anomaly-mapping</code>).`;
     if (!d.observations) return "No Sentinel-1 VH observations cover this point.";
     const n = d.anomalies.length;
     let html = `<strong>${n ? `${n} flood-like radar anomal${n > 1 ? "ies" : "y"}` : "No flood-like anomalies"}</strong> in ${d.observations} Sentinel-1 passes (${d.period[0].slice(0, 4)}–${d.period[1].slice(0, 4)}, orbit ${d.geometry.relative_orbit} ${d.geometry.pass.toLowerCase()}). Each pass is scored against the TCEV distribution of the same season in other years.`;
@@ -879,7 +879,7 @@
         body: JSON.stringify({ area_id: state.area.id, format, depth_cm_u16: b64(currentDepthCm()), meta }) });
       if (!r.ok) throw new Error((await r.json()).detail);
       const blob = await r.blob();
-      const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || `floodtwin.${format === "geotiff" ? "tif" : "geojson"}`;
+      const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || `jalchitra.${format === "geotiff" ? "tif" : "geojson"}`;
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       $("exp-msg").textContent = `Saved ${name} (${(blob.size / 1024).toFixed(0)} KB). Opens in QGIS / ArcGIS.`;
@@ -900,12 +900,12 @@
     const a = state.area, st = computeStats(), m = scenarioMeta();
     const txt = (id) => $(id).innerText.trim();
     const facHtml = $("fac-list").innerHTML;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>FloodTwin report: ${escapeHtml(state.place)}</title>
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Jalchitra report: ${escapeHtml(state.place)}</title>
 <style>body{font:14px/1.5 system-ui,Segoe UI,sans-serif;color:#111;margin:28px auto;max-width:820px;padding:0 20px}h1{font-size:22px;margin:0}
 .sub{color:#555;margin:2px 0 16px}img{width:100%;border-radius:8px;border:1px solid #ccc}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
 .k{border:1px solid #ddd;border-radius:8px;padding:8px 10px}.k b{display:block;font-size:20px}h2{font-size:15px;margin:18px 0 6px;border-bottom:1px solid #ddd;padding-bottom:4px}
 small{color:#666}.fac-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}@media print{body{margin:0}}</style></head><body>
-<h1>Flood scenario: ${escapeHtml(state.place)}</h1>
+<h1><img src="${location.origin}/static/img/logo.svg" alt="" width="34" height="34" style="vertical-align:-8px;margin-right:8px">Flood scenario: ${escapeHtml(state.place)}</h1>
 <div class="sub">${a.center[1].toFixed(4)}, ${a.center[0].toFixed(4)} · ${a.size_km} km area · generated ${new Date().toLocaleString()}</div>
 ${img ? `<img src="${img}" alt="3D map of the scenario">` : ""}
 <h2>Scenario</h2>

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Jalchitra logo: Varuna, god of the waters, rising from the waves">
+  <title>Jalchitra: Varuna, god of the waters</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0a2e6e"/>
+      <stop offset="1" stop-color="#1f6fd1"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b8ae6"/>
+      <stop offset="1" stop-color="#0a3a85"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0.55" stop-color="#ffd166"/>
+      <stop offset="1" stop-color="#ffd166" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="disc"><circle cx="32" cy="32" r="30"/></clipPath>
+  </defs>
+
+  <circle cx="32" cy="32" r="31" fill="#ffd166"/>
+  <g clip-path="url(#disc)">
+    <rect width="64" height="64" fill="url(#sky)"/>
+    <!-- halo -->
+    <circle cx="32" cy="21" r="13" fill="url(#halo)" opacity="0.9"/>
+    <!-- makara tail curling out of the sea (right) -->
+    <path d="M47 47 C 53 41, 58 43, 56 37 C 55 33, 51 34, 52 37" fill="none" stroke="#7fd3ff" stroke-width="2.4" stroke-linecap="round"/>
+    <!-- body -->
+    <path d="M19.5 47 C 20.5 37, 24.5 31.5, 29.4 30 L 34.6 30 C 39.5 31.5, 43.5 37, 44.5 47 Z" fill="#8ccaf5" stroke="#0a2e6e" stroke-width="0.7"/>
+    <rect x="30.2" y="27" width="3.6" height="3.6" fill="#d9efff"/>
+    <!-- sash / necklace -->
+    <path d="M27 31.5 Q 32 37 37 31.5" fill="none" stroke="#ffd166" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="32" cy="35" r="1.3" fill="#ffd166"/>
+    <!-- left arm resting, holding a small water pot (kalasha) -->
+    <path d="M24.8 34 L 19.8 40" stroke="#0a2e6e" stroke-width="4.6" stroke-linecap="round"/><path d="M24.8 34 L 19.8 40" stroke="#8ccaf5" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M15.6 40.2 h7.6 l-1 4.6 a 2.8 2.8 0 0 1 -5.6 0 z" fill="#ffd166"/>
+    <rect x="17.4" y="38.4" width="4" height="1.9" rx="0.6" fill="#ffd166"/>
+    <!-- right arm raised, holding the pasha (noose) -->
+    <path d="M39.3 33.6 L 46 25.4" stroke="#0a2e6e" stroke-width="4.6" stroke-linecap="round"/><path d="M39.3 33.6 L 46 25.4" stroke="#8ccaf5" stroke-width="3.2" stroke-linecap="round"/>
+    <circle cx="48.6" cy="20.6" r="4.4" fill="none" stroke="#ffd166" stroke-width="1.8"/>
+    <path d="M47.2 24.8 C 46.4 28, 48.6 29.5, 47.8 32.5" fill="none" stroke="#ffd166" stroke-width="1.6" stroke-linecap="round"/>
+    <!-- head -->
+    <circle cx="32" cy="22.6" r="5.8" fill="#d9efff" stroke="#0a2e6e" stroke-width="0.7"/>
+    <path d="M28.9 22.6 Q 29.9 23.6 30.9 22.6 M33.1 22.6 Q 34.1 23.6 35.1 22.6" fill="none" stroke="#0a2e6e" stroke-width="0.7" stroke-linecap="round"/>
+    <path d="M31 25.5 Q 32 26.1 33 25.5" fill="none" stroke="#0a2e6e" stroke-width="0.55" stroke-linecap="round"/>
+    <circle cx="32" cy="20.6" r="0.6" fill="#e85d75"/>
+    <!-- crown (mukuta) -->
+    <path d="M26.4 18.8 L 27.6 11.2 L 29.9 13.8 L 32 7 L 34.1 13.8 L 36.4 11.2 L 37.6 18.8 Z" fill="#ffd166" stroke="#c99a2e" stroke-width="0.6" stroke-linejoin="round"/>
+    <circle cx="32" cy="16" r="1.1" fill="#e85d75"/>
+    <!-- sea with waves -->
+    <path d="M0 46 Q 5.3 41.5 10.7 46 T 21.3 46 T 32 46 T 42.7 46 T 53.3 46 T 64 46 V 64 H 0 Z" fill="url(#sea)"/>
+    <path d="M0 46 Q 5.3 41.5 10.7 46 T 21.3 46 T 32 46 T 42.7 46 T 53.3 46 T 64 46" fill="none" stroke="#e6f6ff" stroke-width="1.8"/>
+    <path d="M0 53 Q 5.3 49 10.7 53 T 21.3 53 T 32 53 T 42.7 53 T 53.3 53 T 64 53" fill="none" stroke="#9fd6ff" stroke-width="1.4" opacity="0.8"/>
+    <!-- makara head emerging (left) -->
+    <path d="M4 48.5 C 7 44.5, 12 44, 15 46 L 11.5 47.2 L 14.2 48.6 C 11 50.3, 7 50.6, 4 48.5 Z" fill="#7fd3ff"/>
+    <circle cx="8.6" cy="46.6" r="0.9" fill="#0a2e6e"/>
+  </g>
+  <circle cx="32" cy="32" r="30.2" fill="none" stroke="#ffd166" stroke-width="1.6"/>
+</svg>

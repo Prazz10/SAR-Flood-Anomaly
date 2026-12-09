@@ -47,5 +47,5 @@ outputs/
 *.tif
 *.tiff
 
-# FloodTwin data cache (tiles, API responses, analysed areas)
+# Jalchitra data cache (tiles, API responses, analysed areas)
 cache/

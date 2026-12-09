@@ -2,7 +2,7 @@
 Who and what is exposed: people, critical facilities and roads.
 
 * People — Meta / CIESIN High Resolution Settlement Layer (HRSL, ~30 m, public COGs on AWS), summed onto
-  the FloodTwin grid. Read with HTTP range requests, so only the area's pixels are downloaded.
+  the Jalchitra grid. Read with HTTP range requests, so only the area's pixels are downloaded.
 * Facilities & roads — OpenStreetMap via Overpass: hospitals/clinics, schools/universities, fire stations,
   police, shelters, power substations, water works, and the road network.
 """
@@ -69,7 +69,8 @@ def population(grid: tiles.Grid) -> np.ndarray | None:
 def overpass_query(west: float, south: float, east: float, north: float) -> str:
     bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
     parts = []
-    for key, values in {(k, tuple(v)) for k, v in FACILITY_TAGS.values()}:
+    # sorted: a stable query string means a stable cache key (set order varies between runs)
+    for key, values in sorted({(k, tuple(v)) for k, v in FACILITY_TAGS.values()}):
         rx = "|".join(values)
         parts.append(f'nwr["{key}"~"^({rx})$"]({bbox});')
     parts.append(f'way["highway"~"^({ROAD_CLASSES})$"]({bbox});')

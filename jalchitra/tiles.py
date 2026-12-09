@@ -28,8 +28,8 @@ import numpy as np
 from PIL import Image
 
 TILE = 256
-CACHE_DIR = Path(os.environ.get("FLOODTWIN_CACHE", Path(__file__).resolve().parent.parent / "cache"))
-USER_AGENT = "FloodTwin/1.0 (research prototype)"
+CACHE_DIR = Path(os.environ.get("JALCHITRA_CACHE", Path(__file__).resolve().parent.parent / "cache"))
+USER_AGENT = "Jalchitra/1.0 (research prototype)"
 
 SOURCES = {
     "terrain": "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",

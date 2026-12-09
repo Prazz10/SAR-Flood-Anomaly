@@ -214,7 +214,7 @@ def export_flood(area: dict, depth_cm: np.ndarray, fmt: str, meta: dict) -> tupl
     tl = tiles.lonlat_to_global_px(*g["corners"][0], g["zoom"])
     transform = from_origin(-WEB_MERCATOR_HALF + round(tl[0]) * res, WEB_MERCATOR_HALF - round(tl[1]) * res, res, res)
     depth = depth_cm.reshape(g["height"], g["width"]).astype(np.float32) / 100.0
-    stem = f"floodtwin_{area['id']}_river{meta.get('stage_m', 0):.2f}m_rain{meta.get('rain_mm', 0):.0f}mm"
+    stem = f"jalchitra_{area['id']}_river{meta.get('stage_m', 0):.2f}m_rain{meta.get('rain_mm', 0):.0f}mm"
     tags = {k: str(v) for k, v in meta.items()}
     if fmt == "geotiff":
         buf = io.BytesIO()
@@ -222,7 +222,7 @@ def export_flood(area: dict, depth_cm: np.ndarray, fmt: str, meta: dict) -> tupl
             with mem.open(driver="GTiff", height=depth.shape[0], width=depth.shape[1], count=1, dtype="float32",
                           crs="EPSG:3857", transform=transform, nodata=0.0, compress="deflate") as ds:
                 ds.write(depth, 1)
-                ds.update_tags(**tags, units="metres of water", source="FloodTwin")
+                ds.update_tags(**tags, units="metres of water", source="Jalchitra")
             buf.write(mem.read())
         return buf.getvalue(), "image/tiff", stem + ".tif"
     classes = np.digitize(depth, [0.005, 0.5, 1.5, 3.0]).astype(np.uint8)  # 0 dry, 1 <0.5 m, 2 0.5–1.5, 3 1.5–3, 4 >3

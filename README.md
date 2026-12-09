@@ -1,8 +1,8 @@
-# FloodTwin — see how a flood would spread over a place, and whether it has happened before
+# Jalchitra (जलचित्र, "water picture"): see how a flood would spread over a place, and whether it has happened before
 
-📄 **Illustrated overview (PDF):** [docs/FloodTwin_Overview.pdf](docs/FloodTwin_Overview.pdf). It covers what is included, how the system works, the models, validation results and how to run it.
+📄 **Illustrated overview (PDF):** [docs/Jalchitra_Overview.pdf](docs/Jalchitra_Overview.pdf). It covers what is included, how the system works, the models, validation results and how to run it.
 
-FloodTwin renders any location as a **3D model**: satellite imagery draped on terrain, with 3D buildings.
+Jalchitra renders any location as a **3D model**: satellite imagery draped on terrain, with 3D buildings.
 You raise the water and watch it spread over the streets, fields and buildings.
 Every scenario is checked against **historical records** to answer two questions:
 
@@ -35,11 +35,11 @@ is kept as the point-level radar history ("flood-like radar anomalies at this sp
 
 ```bash
 pip install -r requirements.txt
-python -m floodtwin        # starts the server and opens http://127.0.0.1:8000 in your browser
+python -m jalchitra        # starts the server and opens http://127.0.0.1:8000 in your browser
 ```
 
 If port 8000 is busy (for example, an old server is still running), it moves to the next free port and prints the address.
-Run it from the project folder. `python -m floodtwin` works even when the `uvicorn` command isn't on your PATH.
+Run it from the project folder. `python -m jalchitra` works even when the `uvicorn` command isn't on your PATH.
 
 Click anywhere on the map, search for a place, or pick one of the four documented flood regions.
 Building a new area takes about 10 s the first time. Afterwards the area is cached in `cache/`.
@@ -50,21 +50,21 @@ A browser tab opens: choose your account and click Allow.
 ```bash
 python -c "import ee; ee.Authenticate(auth_mode='localhost', force=True)"
 # only if your Cloud project is not sar-flood-anomaly-mapping:
-#   PowerShell: $env:FLOODTWIN_GEE_PROJECT="your-project"    bash: export FLOODTWIN_GEE_PROJECT=your-project
+#   PowerShell: $env:JALCHITRA_GEE_PROJECT="your-project"    bash: export JALCHITRA_GEE_PROJECT=your-project
 ```
 
 ### Flood alerts for saved places
 
 ```bash
-python -m floodtwin.alerts                 # prints each saved place's 30-day flood chances
-python -m floodtwin.alerts --threshold 0.3 # exit code 2 if any place has ≥ 30 % chance of a 10-year flood
+python -m jalchitra.alerts                 # prints each saved place's 30-day flood chances
+python -m jalchitra.alerts --threshold 0.3 # exit code 2 if any place has ≥ 30 % chance of a 10-year flood
 ```
 
 `--notify` also shows a Windows notification for places on alert.
-On this machine a daily Task Scheduler job, **FloodTwinAlerts**, runs silently at 07:00 (no console window):
-`pythonw -m floodtwin.alerts --threshold 0.3 --notify --log cache/alerts.log`, started in the project folder.
+On this machine a daily Task Scheduler job, **JalchitraAlerts**, runs silently at 07:00 (no console window):
+`pythonw -m jalchitra.alerts --threshold 0.3 --notify --log cache/alerts.log`, started in the project folder.
 To set it up elsewhere, schedule that same command; on Linux/macOS, use cron.
-To remove it: `Unregister-ScheduledTask -TaskName FloodTwinAlerts` (PowerShell).
+To remove it: `Unregister-ScheduledTask -TaskName JalchitraAlerts` (PowerShell).
 
 ## What you see
 
@@ -92,24 +92,24 @@ terrain tiles (AWS Terrarium, ~30 m)      JRC water occurrence 1984–2021      
             └──────── browser: depth = f·(h − stage₀) + pond, per cell, live ──── return period, years exceeded
 ```
 
-* **Flood model (`floodtwin/terrain.py`).** One priority-flood pass over the DEM gives flow directions and drainage area.
+* **Flood model (`jalchitra/terrain.py`).** One priority-flood pass over the DEM gives flow directions and drainage area.
   It also gives **HAND** (Height Above Nearest Drainage), the terrain-only inundation model behind NOAA's OWP HAND flood maps.
   A cell floods when the water in the stream it drains to rises above it.
   Two refinements are applied:
   * Hollows flood only once water reaches their spill point.
   * A small stream feels only part of the main river's rise. The share is about √(catchment / main-river catchment), from Q ∝ A^0.8 and stage ∝ Q^0.6.
-* **Historical evidence (`floodtwin/history.py`).**
+* **Historical evidence (`jalchitra/history.py`).**
   * The stage of the largest 1984–2021 flood is calibrated from the satellite-observed wet floodplain.
   * Daily GloFAS v4 reanalysis flow for the main river gives annual peaks and a Gumbel fit.
   * A Manning-type rating curve, h ∝ (Q − Q_normal)^0.6, anchored at the calibrated flood, converts any water level to a flow, a return period and the list of years that reached it.
-* **Radar anomaly history (`floodtwin/sar/`).** These are the original reproduction modules: `features.py` (C1–C9), `tcev.py` (Eq. 7, 9) and `gee_pipeline.py`.
+* **Radar anomaly history (`jalchitra/sar/`).** These are the original reproduction modules: `features.py` (C1–C9), `tcev.py` (Eq. 7, 9) and `gee_pipeline.py`.
   `sar/history.py` scores every Sentinel-1 VH pass at a point against the TCEV distribution of the same season in other years (leave-one-year-out).
   Scores ≥ 0.95 are anomalies and ≥ 0.99 are severe.
 * **Front end (`web/`).** MapLibre GL 5 with 3D terrain. All flood maths for the slider runs in the browser on the grids the server sends, so it reacts instantly.
 
 ## Validation against real floods
 
-`python -m floodtwin.validate` compares the model with official Copernicus EMS flood maps.
+`python -m jalchitra.validate` compares the model with official Copernicus EMS flood maps.
 Results are in [docs/validation.md](docs/validation.md). The *blind* row uses only the GloFAS river-flow peak, with no knowledge of the flood map:
 
 | Event | Blind prediction F1 | Best single level F1 | History-only F1 | Radar TCEV detects the event |
@@ -125,7 +125,7 @@ What this means:
 * Copernicus GLO-30 elevation raises the best achievable F1 slightly over the SRTM-era tiles, so it is the default. The model's main error is over-prediction (Montería precision 0.25),
   so a "remove buildings from the terrain" step was deliberately not added: it would make that error worse.
 
-To rerun, download the CEMS products into `cache/cems/`. The file names and URLs are in `floodtwin/validate.py`.
+To rerun, download the CEMS products into `cache/cems/`. The file names and URLs are in `jalchitra/validate.py`.
 
 ## Data sources (all public, no API keys)
 

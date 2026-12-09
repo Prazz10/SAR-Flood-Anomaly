@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FloodTwin</title>
+  <title>Jalchitra · जलचित्र</title>
   <link rel="stylesheet" href="/static/vendor/maplibre-gl.css?v=5.24.0">
-  <link rel="stylesheet" href="/static/app.css?v=7">
+  <link rel="icon" type="image/svg+xml" href="/static/img/logo.svg">
+  <link rel="stylesheet" href="/static/app.css?v=21">
 </head>
 <body>
   <div id="map"></div>
 
   <!-- search + quick picks -->
   <header class="topbar">
-    <div class="brand"><span class="logo"></span>FloodTwin</div>
+    <div class="brand"><img class="logo-img" src="/static/img/logo.svg" alt="" width="26" height="26">Jalchitra <span class="brand-hi" lang="hi">जलचित्र</span></div>
     <form id="search" autocomplete="off">
       <input id="q" type="search" placeholder="Search a town, river or address…" aria-label="Search place">
       <ul id="results" hidden></ul>
@@ -38,6 +39,7 @@
 
   <!-- welcome / empty state -->
   <section id="welcome" class="card welcome">
+    <img class="welcome-logo" src="/static/img/logo.svg" alt="Jalchitra logo: Varuna, god of the waters" width="64" height="64">
     <h1>See how water would spread over a place, and whether it has happened before</h1>
     <p>Pick a location to build a 3D model of the area from terrain data. Raise the water and watch which streets, fields and buildings go under.
        Each scenario is checked against 40 years of satellite water records and river-flow history.</p>
@@ -172,6 +174,6 @@
   </template>
 
   <script src="/static/vendor/maplibre-gl.js?v=5.24.0"></script>
-  <script src="/static/app.js?v=10"></script>
+  <script src="/static/app.js?v=21"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 """
-FloodTwin web server.
+Jalchitra web server.
 
-    uvicorn floodtwin.server:app --reload      →  http://127.0.0.1:8000
+    uvicorn jalchitra.server:app --reload      →  http://127.0.0.1:8000
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ OVERPASS_URLS = ["https://overpass.kumi.systems/api/interpreter", "https://overp
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 MAX_BUILDINGS = 20000
 
-app = FastAPI(title="FloodTwin", description="3D flood digital twin with historical anomaly evidence")
+app = FastAPI(title="Jalchitra", description="3D flood digital twin with historical anomaly evidence")
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 

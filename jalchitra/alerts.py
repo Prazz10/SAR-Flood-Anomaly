@@ -5,8 +5,8 @@ Saved places live in cache/watchlist.json (written by the web app's "Save place"
 For each one we read the GloFAS ensemble forecast for its river and report the chance of
 2-, 10- and 100-year flows in the next 30 days.
 
-    python -m floodtwin.alerts                 # check every saved place, print a summary
-    python -m floodtwin.alerts --threshold 0.3 # exit code 2 if any place has ≥30 % chance of a 10-year flood
+    python -m jalchitra.alerts                 # check every saved place, print a summary
+    python -m jalchitra.alerts --threshold 0.3 # exit code 2 if any place has ≥30 % chance of a 10-year flood
 
 The exit code makes it easy to run from Windows Task Scheduler / cron and act on alerts.
 """
@@ -73,7 +73,7 @@ def status(lon: float, lat: float) -> dict:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="python -m floodtwin.alerts")
+    ap = argparse.ArgumentParser(prog="python -m jalchitra.alerts")
     ap.add_argument("--threshold", type=float, default=0.3, help="alert when P(10-year flood) ≥ this (default 0.3)")
     ap.add_argument("--notify", action="store_true", help="show a Windows notification for places on alert")
     ap.add_argument("--log", help="append output to this file (for windowless scheduled runs via pythonw)")
@@ -100,7 +100,7 @@ def main() -> None:
         print(f"- {p['name']}: {flag}  P(2-yr)={c['2']:.0%}  P(10-yr)={c['10']:.0%}  P(100-yr)={c['100']:.0%}"
               f"  worst member {s['max_peak_q']:.0f} m3/s on {s['max_peak_date']}")
     if alerted and args.notify:
-        notify("FloodTwin flood alert", "; ".join(alerted))
+        notify("Jalchitra flood alert", "; ".join(alerted))
     sys.exit(2 if alert else 0)
 
 

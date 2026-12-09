@@ -14,7 +14,7 @@ backscatter compared with the same season in *other* years?
      ≥ 0.99 as severe.
 
 Requires an authenticated Google Earth Engine account (`earthengine authenticate`)
-and a Cloud project in FLOODTWIN_GEE_PROJECT.
+and a Cloud project in JALCHITRA_GEE_PROJECT.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ def earth_engine_status() -> dict:
     if _ee_ready is None:
         try:
             import ee
-            ee.Initialize(project=os.environ.get("FLOODTWIN_GEE_PROJECT", "sar-flood-anomaly-mapping"))
+            ee.Initialize(project=os.environ.get("JALCHITRA_GEE_PROJECT", "sar-flood-anomaly-mapping"))
             _ee_ready = True
         except Exception as e:  # not installed, not authenticated, no project…
             _ee_ready, _ee_error = False, str(e).splitlines()[0][:300]

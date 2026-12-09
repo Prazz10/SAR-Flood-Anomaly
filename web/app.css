@@ -171,3 +171,6 @@ input[type=range] { width: 100%; accent-color: var(--accent); margin: 10px 0; }
 .fac-list:empty { display: none; }
 .fac-list ul { margin: 4px 0 0; padding-left: 16px; max-height: 120px; overflow: auto; }
 .fac-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+.brand-hi { font-weight: 500; color: var(--muted); font-size: 13px; }
+.logo-img { width: 26px; height: 26px; display: block; }
+.welcome-logo { float: right; width: 64px; height: 64px; margin: 0 0 8px 12px; }

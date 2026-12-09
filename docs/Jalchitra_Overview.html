@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>FloodTwin: System Overview</title>
+<title>Jalchitra (जलचित्र): System Overview</title>
 <style>
   @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
   :root { --ink: #14202c; --muted: #5b6b7a; --line: #d9e1e8; --accent: #1f6fd1; --accent-2: #f2683c; --soft: #f3f7fb; }
@@ -39,7 +39,7 @@
 
   /* cover */
   .cover { display: flex; flex-direction: column; min-height: 262mm; }
-  .cover .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 13pt; color: var(--accent); }
+  .cover .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 15pt; color: var(--accent); }
   .cover .logo { width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: linear-gradient(135deg, #7fd0ff, #1f6fd1); }
   .cover h1 { font-size: 30pt; margin: 22mm 0 6px; }
   .cover .sub { font-size: 13pt; color: var(--muted); max-width: 150mm; }
@@ -57,12 +57,12 @@
 
 <!-- ============================================================ COVER -->
 <section class="page cover">
-  <div class="brand"><span class="logo"></span>FloodTwin</div>
+  <div class="brand"><img src="../web/img/logo.svg" alt="Jalchitra logo" width="54" height="54">Jalchitra <span style="font-weight:500;color:#5b6b7a">· जलचित्र · "water picture"</span></div>
   <h1>A 3D flood digital twin with historical evidence</h1>
   <p class="sub">See how water would spread over any place on Earth, whether it has happened there before, how severe it would be, and whether it is coming in the next 30 days.</p>
   <figure>
-    <img src="img/river.jpg" alt="FloodTwin showing a simulated 10-year river flood over Montería, Colombia, on 3D terrain">
-    <figcaption>Montería, Colombia: a 1-in-10-year flood of the Sinú river (3.5 m above normal) on 3D terrain, with the control panel.</figcaption>
+    <img src="img/river.jpg" alt="Jalchitra showing a simulated 10-year river flood over Montería, Colombia, on 3D terrain">
+    <figcaption>Montería, Colombia: a 1-in-10-year flood of the Sinú river (3.5 m above normal) on 3D terrain. The panel shows the 30-day forecast: low risk, with the likely and worst-case peaks.</figcaption>
   </figure>
   <div class="meta">
     <div><b>What's in this document</b>Features · how the system works · models · validation · data · how to run</div>
@@ -73,8 +73,8 @@
 
 <!-- ============================================================ 1. AT A GLANCE -->
 <section class="page">
-  <h2><span class="num">1</span>What FloodTwin is</h2>
-  <p>FloodTwin turns a place into an interactive 3D model: satellite imagery draped over terrain, with 3D buildings. You raise the river or drop a storm on it and watch where the water goes: which streets, fields, buildings, hospitals and schools go under, and how many people live there.</p>
+  <h2><span class="num">1</span>What Jalchitra is</h2>
+  <p>Jalchitra turns a place into an interactive 3D model: satellite imagery draped over terrain, with 3D buildings. You raise the river or drop a storm on it and watch where the water goes: which streets, fields, buildings, hospitals and schools go under, and how many people live there.</p>
   <p>Each scenario is checked against <b>historical records</b>: 40 years of river flow, 86 years of rainfall and 38 years of satellite water observations. The app tells you whether the scenario has happened before, in which years, and how rare it is. A <b>forecast</b> gives the chance of a flood in the coming weeks. The project began as a reproduction of the Sentinel-1 SAR / TCEV anomaly method of Ta et al. (2026); that method is kept as the app's <b>radar history</b>.</p>
 
   <div class="kpis">
@@ -97,23 +97,23 @@
     <tr><td><b>Radar history (TCEV)</b></td><td>For a clicked spot, every Sentinel-1 radar pass since 2015–17 is scored against the same season in other years. Flood-like anomalies are listed with dates.</td></tr>
     <tr><td><b>Save &amp; share</b></td><td>Printable one-page report with map snapshot. Depth grid as GeoTIFF and depth zones as GeoJSON (QGIS/ArcGIS).</td></tr>
     <tr><td><b>Watchlist &amp; alerts</b></td><td>☆ Save places to a watchlist with live forecast badges. A silent daily task (07:00) shows a Windows notification when a place has ≥ 30% chance of a 10-year flood.</td></tr>
-    <tr><td><b>Validation</b></td><td><code>python -m floodtwin.validate</code> compares the model and the radar method with official Copernicus EMS flood maps.</td></tr>
+    <tr><td><b>Validation</b></td><td><code>python -m jalchitra.validate</code> compares the model and the radar method with official Copernicus EMS flood maps.</td></tr>
   </table>
 </section>
 
 <!-- ============================================================ 2. HOW IT WORKS -->
 <section class="page">
   <h2><span class="num">2</span>How the system works</h2>
-  <p>FloodTwin is a Python (FastAPI) server and a browser app (MapLibre GL). When you pick a place, the server downloads the public data for an 8 km square (2–16 km selectable), traces the terrain's drainage, and fetches the historical records. It sends everything to the browser as compact grids. All flood maths for the sliders then runs <b>in the browser</b>, so moving a slider updates the map instantly.</p>
+  <p>Jalchitra is a Python (FastAPI) server and a browser app (MapLibre GL). When you pick a place, the server downloads the public data for an 8 km square (2–16 km selectable), traces the terrain's drainage, and fetches the historical records. It sends everything to the browser as compact grids. All flood maths for the sliders then runs <b>in the browser</b>, so moving a slider updates the map instantly.</p>
 
   <figure class="avoid">
-  <svg viewBox="0 0 900 474" width="100%" role="img" aria-label="FloodTwin architecture: public data sources feed the Python server modules, which send grids and records to the browser app">
+  <svg viewBox="0 0 900 474" width="100%" role="img" aria-label="Jalchitra architecture: public data sources feed the Python server modules, which send grids and records to the browser app">
     <defs>
       <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7a8a99"/></marker>
     </defs>
     <!-- column headers -->
     <text x="110" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#14202c">Public data</text>
-    <text x="450" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#14202c">Python server (floodtwin/)</text>
+    <text x="450" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#14202c">Python server (jalchitra/)</text>
     <text x="785" y="22" text-anchor="middle" font-size="14" font-weight="700" fill="#14202c">Browser (web/)</text>
 
     <!-- sources -->
@@ -278,30 +278,30 @@
 <section style="margin-top:14px">
   <h2 class="avoid"><span class="num">4</span>A walk through the app</h2>
   <figure>
-    <img src="img/welcome.jpg" alt="FloodTwin start screen with world map and documented-flood shortcuts">
+    <img src="img/welcome.jpg" alt="Jalchitra start screen with world map and documented-flood shortcuts">
     <figcaption>Start screen: search a place, click anywhere on the map, or pick a documented flood. The <b>Places</b> menu keeps these shortcuts and your saved watchlist one click away.</figcaption>
   </figure>
   <figure>
     <img src="img/history.jpg" alt="Montería close-up in 'before vs. never' mode with forecast panel">
-    <figcaption><b>Before vs. never</b> mode, Montería. Blue land was seen under water by satellites in 1984–2021; orange would be flooded for the first time on record. Red buildings are reached by the water. The forecast panel (right) shows a low 30-day risk, with the likely and worst-case peaks.</figcaption>
+    <figcaption><b>Before vs. never</b> mode, Montería. Blue land was seen under water by satellites in 1984–2021; orange would be flooded for the first time on record. Red buildings and roads are reached by the water. Dots are schools (yellow), health facilities (pink) and fire/police stations (cyan). Those reached are ringed in red.</figcaption>
   </figure>
 </section>
 
 <section class="page">
   <figure>
     <img src="img/rain_radar.jpg" alt="Record 3-day storm over Montería with the point inspector showing the radar anomaly history">
-    <figcaption><b>Rain + radar.</b> The 1992 record storm (103 mm in 3 days, ≈ 1-in-86-year) is added to the 10-year river flood. Clicking a spot opens the inspector: elevation, height above the stream, depth, and the Sentinel-1 radar history at that point, including an anomaly on 20 Feb 2026 during the Córdoba floods.</figcaption>
+    <figcaption><b>Rain + radar.</b> The 1992 record storm (103 mm in 3 days, ≈ 1-in-86-year) is added to the 10-year river flood: 80 km² flooded, ≈ 62,900 people in flooded areas, 8,478 buildings, 288 km of road and 28 of 163 critical places reached (named in the panel). The clicked spot sits in a hollow under 0.6 m of ponded rain, where satellites never saw water, so flooding there would be unprecedented. Its Sentinel-1 history lists 3 flood-like radar anomalies (2017–2019).</figcaption>
   </figure>
   <figure>
     <img src="img/silchar.jpg" alt="Silchar, Assam: 10-year river flood plus 10-year storm, with flooded roads and facilities">
-    <figcaption><b>Silchar, Assam, India.</b> A 10-year Barak river flood plus a 10-year storm (337 mm in 3 days): 130 km of road under water (red lines), 15 km² deeper than 1.5 m, and 2 of 19 critical places reached, Nightingale Hospital and Rangirkhari Police Outpost. The river reached this flow in 4 of 30 years, most recently on 25 Aug 2024.</figcaption>
+    <figcaption><b>Silchar, Assam, India.</b> A 10-year Barak river flood plus a 10-year storm (337 mm in 3 days): 15 km² deeper than 1.5 m. The verdict panel says the river reached this flow in 4 of 30 years (1998, 2015, 2018 and 2024, highlighted), most recently on 25 Aug 2024. 37% of the flooded land has been seen under water before, and 19 km² would flood for the first time on record.</figcaption>
   </figure>
 </section>
 
 <!-- ============================================================ 5. VALIDATION -->
 <section class="page">
   <h2><span class="num">5</span>Does it work? Validation against real floods</h2>
-  <p>The model was compared with official <b>Copernicus Emergency Management Service</b> flood maps of two events. The CEMS "flooded area" and "flood trace" polygons were rasterised onto FloodTwin's grid inside the mapped area; permanent water was excluded. <b>F1</b> and <b>IoU</b> measure how well the flooded areas overlap (1 = perfect).</p>
+  <p>The model was compared with official <b>Copernicus Emergency Management Service</b> flood maps of two events. The CEMS "flooded area" and "flood trace" polygons were rasterised onto Jalchitra's grid inside the mapped area; permanent water was excluded. <b>F1</b> and <b>IoU</b> measure how well the flooded areas overlap (1 = perfect).</p>
   <table>
     <tr><th>Method</th><th class="num">Montería, Feb 2026<br><small>EMSR865 · 142 km² evaluated</small></th><th class="num">Larissa, Sep 2023<br><small>EMSR692, Storm Daniel · 91 km²</small></th></tr>
     <tr><td><b>Blind prediction</b>: level from the river-flow peak only, no knowledge of the map</td><td class="num">F1 0.38</td><td class="num">F1 0.41</td></tr>
@@ -344,34 +344,35 @@
 
   <h2 style="margin-top:14px"><span class="num">7</span>How to run it</h2>
 <pre>pip install -r requirements.txt
-python -m floodtwin              # opens http://127.0.0.1:8000 (or the next free port)
+python -m jalchitra              # opens http://127.0.0.1:8000 (or the next free port)
 
 # optional: Sentinel-1 radar history (one-time Google sign-in)
 python -c "import ee; ee.Authenticate(auth_mode='localhost', force=True)"
 
-python -m floodtwin.alerts       # check saved places now
-python -m floodtwin.validate     # rerun the validation (needs CEMS files in cache/cems/)
+python -m jalchitra.alerts       # check saved places now
+python -m jalchitra.validate     # rerun the validation (needs CEMS files in cache/cems/)
 python -m pytest -q              # 17 offline tests</pre>
-  <p>The daily alert is a Windows scheduled task, <b>FloodTwinAlerts</b>, that runs silently at 07:00 and logs to <code>cache/alerts.log</code>. Remove it with <code>Unregister-ScheduledTask -TaskName FloodTwinAlerts</code>.</p>
+  <p>The daily alert is a Windows scheduled task, <b>JalchitraAlerts</b>, that runs silently at 07:00 and logs to <code>cache/alerts.log</code>. Remove it with <code>Unregister-ScheduledTask -TaskName JalchitraAlerts</code>.</p>
 
   <div class="avoid">
   <h3>Project layout</h3>
   <table>
     <tr><th style="width:32%">Path</th><th>Contents</th></tr>
-    <tr><td><code>floodtwin/server.py</code></td><td>Web server and API: area, forecast, rain forecast, buildings, facilities, export, places, watch, radar</td></tr>
-    <tr><td><code>floodtwin/tiles.py, terrain.py</code></td><td>Data grids; priority-flood hydrology, HAND, hollows, river assignment</td></tr>
-    <tr><td><code>floodtwin/history.py</code></td><td>River and rain records, Gumbel fits, calibration, ensemble forecasts</td></tr>
-    <tr><td><code>floodtwin/analysis.py, exposure.py</code></td><td>Area assembly and caching, per-river levels, export; people, facilities, roads</td></tr>
-    <tr><td><code>floodtwin/sar/</code></td><td>Ta et al. (2026) features C1–C9, TCEV fitting, Sentinel-1 point history</td></tr>
-    <tr><td><code>floodtwin/alerts.py, validate.py</code></td><td>Watchlist and daily alerts; validation against CEMS</td></tr>
+    <tr><td><code>jalchitra/server.py</code></td><td>Web server and API: area, forecast, rain forecast, buildings, facilities, export, places, watch, radar</td></tr>
+    <tr><td><code>jalchitra/tiles.py, terrain.py</code></td><td>Data grids; priority-flood hydrology, HAND, hollows, river assignment</td></tr>
+    <tr><td><code>jalchitra/history.py</code></td><td>River and rain records, Gumbel fits, calibration, ensemble forecasts</td></tr>
+    <tr><td><code>jalchitra/analysis.py, exposure.py</code></td><td>Area assembly and caching, per-river levels, export; people, facilities, roads</td></tr>
+    <tr><td><code>jalchitra/sar/</code></td><td>Ta et al. (2026) features C1–C9, TCEV fitting, Sentinel-1 point history</td></tr>
+    <tr><td><code>jalchitra/alerts.py, validate.py</code></td><td>Watchlist and daily alerts; validation against CEMS</td></tr>
     <tr><td><code>web/</code></td><td>Browser app (MapLibre GL 5)</td></tr>
     <tr><td><code>docs/</code></td><td>Validation report, this overview, paper text</td></tr>
   </table>
   </div>
 
   <div class="callout">
-    <b>Limits.</b> The model is steady-state and terrain-only: it shows where water can reach, not how fast. Levees, drains, culverts, coastal surge and dam or embankment breaches (such as Silchar 2022) are not modelled. The 30 m elevation data partly includes roofs and trees. GloFAS is a model reanalysis, not a gauge. Return periods are indicative. FloodTwin is for exploration and education, <b>not for emergency, planning or insurance decisions</b>.
+    <b>Limits.</b> The model is steady-state and terrain-only: it shows where water can reach, not how fast. Levees, drains, culverts, coastal surge and dam or embankment breaches (such as Silchar 2022) are not modelled. The 30 m elevation data partly includes roofs and trees. GloFAS is a model reanalysis, not a gauge. Return periods are indicative. Jalchitra is for exploration and education, <b>not for emergency, planning or insurance decisions</b>.
   </div>
+  <p class="muted">Logo: an original stylised depiction of Varuna (वरुण), Vedic god of the waters, holding his pāśa (noose) and a kalasha, rising from the waves on his makara.</p>
   <p class="muted">Reference: Ta, L.; Liu, Q.; Yu, C.; Valdes-Abellan, J. "SAR Flood Anomaly Mapping Through Statistical Time-Series Feature Classification and Pixel-Wise TCEV Modeling." <i>Remote Sens.</i> 2026, 18, 3323. https://doi.org/10.3390/rs18193323</p>
 </section>
 

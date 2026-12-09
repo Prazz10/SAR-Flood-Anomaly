@@ -5,9 +5,9 @@ import math
 import numpy as np
 import pytest
 
-from floodtwin import history, terrain
-from floodtwin.sar.features import pixel_features, empirical_cdf_sorted
-from floodtwin.sar.tcev import fit_tcev
+from jalchitra import history, terrain
+from jalchitra.sar.features import pixel_features, empirical_cdf_sorted
+from jalchitra.sar.tcev import fit_tcev
 
 
 def valley(h=60, w=41, side_slope=0.5, along_slope=0.05):
@@ -136,7 +136,7 @@ def test_ensemble_forecast_parses_members(monkeypatch):
 
 
 def test_validation_scores():
-    from floodtwin.validate import scores
+    from jalchitra.validate import scores
     truth = np.array([[1, 1, 0, 0]], bool)
     pred = np.array([[1, 0, 1, 0]], bool)
     s = scores(pred, truth, np.ones_like(truth))
@@ -174,7 +174,7 @@ def test_assign_rivers_follows_drainage():
 
 
 def test_same_river_detection():
-    from floodtwin.analysis import _same_river
+    from jalchitra.analysis import _same_river
     a = {"station": {"lat": 1.0, "lon": 1.0}, "return_levels": {"10": 1000.0}}
     b = {"station": {"lat": 1.05, "lon": 1.0}, "return_levels": {"10": 1150.0}}
     c = {"station": {"lat": 1.05, "lon": 1.0}, "return_levels": {"10": 50.0}}
@@ -182,7 +182,7 @@ def test_same_river_detection():
 
 
 def test_overpass_parsing():
-    from floodtwin.exposure import parse_overpass
+    from jalchitra.exposure import parse_overpass
     raw = {"elements": [
         {"type": "node", "id": 1, "lon": 1.0, "lat": 2.0, "tags": {"amenity": "hospital", "name": "General"}},
         {"type": "way", "id": 2, "center": {"lon": 1.1, "lat": 2.1}, "tags": {"amenity": "school"}},
@@ -195,7 +195,7 @@ def test_overpass_parsing():
 
 
 def test_alert_watchlist_roundtrip(tmp_path, monkeypatch):
-    from floodtwin import alerts
+    from jalchitra import alerts
     monkeypatch.setattr(alerts, "WATCHLIST", tmp_path / "w.json")
     p = alerts.add_place("Test town", 10.0, 20.0)
     assert alerts.add_place("dup", 10.0, 20.0)["id"] == p["id"]  # same spot is not added twice
