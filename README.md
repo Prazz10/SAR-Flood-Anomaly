@@ -58,8 +58,10 @@ python -m floodtwin.alerts                 # prints each saved place's 30-day fl
 python -m floodtwin.alerts --threshold 0.3 # exit code 2 if any place has ≥ 30 % chance of a 10-year flood
 ```
 
-To run it daily on Windows, use Task Scheduler (`schtasks /create /tn FloodTwinAlerts /sc daily /st 07:00 /tr "python -m floodtwin.alerts"`,
-started in the project folder). On Linux/macOS, use cron.
+`--notify` also shows a Windows notification for places on alert.
+On this machine a daily Task Scheduler job, **FloodTwinAlerts**, runs `scripts/floodtwin_alerts.cmd` at 07:00 and logs to `cache/alerts.log`.
+To set it up elsewhere, schedule that script; on Linux/macOS, use cron.
+To remove it: `Unregister-ScheduledTask -TaskName FloodTwinAlerts` (PowerShell).
 
 ## What you see
 

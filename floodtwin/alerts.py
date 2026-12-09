@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 import uuid
@@ -74,12 +75,15 @@ def status(lon: float, lat: float) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(prog="python -m floodtwin.alerts")
     ap.add_argument("--threshold", type=float, default=0.3, help="alert when P(10-year flood) ≥ this (default 0.3)")
+    ap.add_argument("--notify", action="store_true", help="show a Windows notification for places on alert")
     args = ap.parse_args()
     places = load_places()
     if not places:
-        print("No saved places. Use the ☆ Save button in the app first.")
+        print("No saved places yet. Use the Save button in the app to add some.")
         return
     alert = False
+    alerted = []
+    print(time.strftime("%Y-%m-%d %H:%M"), f"checking {len(places)} saved place(s)")
     for p in places:
         s = status(p["lon"], p["lat"])
         if not s["available"]:
@@ -87,10 +91,33 @@ def main() -> None:
             continue
         c = s["chance"]
         flag = "ALERT" if c["10"] >= args.threshold else s["level"].upper()
-        alert |= c["10"] >= args.threshold
+        if c["10"] >= args.threshold:
+            alert = True
+            alerted.append(f"{p['name']}: {c['10']:.0%} chance of a 10-year flood")
         print(f"- {p['name']}: {flag}  P(2-yr)={c['2']:.0%}  P(10-yr)={c['10']:.0%}  P(100-yr)={c['100']:.0%}"
               f"  worst member {s['max_peak_q']:.0f} m3/s on {s['max_peak_date']}")
+    if alerted and args.notify:
+        notify("FloodTwin flood alert", "; ".join(alerted))
     sys.exit(2 if alert else 0)
+
+
+def notify(title: str, text: str) -> None:
+    """Windows toast via PowerShell's built-in WinRT APIs (no extra modules). Silently skipped elsewhere."""
+    if sys.platform != "win32":
+        return
+    esc = lambda x: x.replace("'", "''")[:250]
+    ps = (
+        "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
+        "$t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
+        f"$x = $t.GetElementsByTagName('text'); $x.Item(0).AppendChild($t.CreateTextNode('{esc(title)}')) > $null;"
+        f"$x.Item(1).AppendChild($t.CreateTextNode('{esc(text)}')) > $null;"
+        r"$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe';"
+        "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($t))"
+    )
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps], timeout=30, check=False, capture_output=True)
+    except Exception as e:
+        print(f"[alerts] notification failed: {e}")
 
 
 if __name__ == "__main__":
