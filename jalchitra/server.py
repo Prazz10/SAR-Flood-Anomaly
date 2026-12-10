@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -25,9 +26,14 @@ from .sar import history as sar_history
 from .tiles import CACHE_DIR, USER_AGENT
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-# Community Overpass mirrors. Responses are cached per area, so each place is queried once.
-# (overpass-api.de is not used: it blocked this client after heavy testing.)
-OVERPASS_URLS = ["https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"]
+# Overpass mirrors, queried in parallel (first valid answer wins). Responses are cached per area,
+# so each place is fetched once. Public mirrors go down often, hence several.
+OVERPASS_URLS = [
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+]
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
 MAX_BUILDINGS = 20000
 
@@ -35,36 +41,53 @@ app = FastAPI(title="Jalchitra", description="3D flood digital twin with histori
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
-def _cached_fetch(url: str | list[str], data: bytes | None, name: str, timeout: int = 150) -> bytes:
-    """GET/POST with a disk cache; busy public servers (429/5xx) are retried, then mirrors tried."""
+def _fetch_one(url: str, data: bytes | None, timeout: int) -> bytes:
+    """One request; a 200 that is not JSON (busy Overpass servers send an HTML error page) is an error."""
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = r.read()
+    try:
+        json.loads(body)
+    except ValueError as e:
+        raise RuntimeError(f"{urllib.parse.urlparse(url).netloc} returned an error page instead of data") from e
+    return body
+
+
+# Areas whose OSM request failed recently: answered at once instead of waiting on every mirror again.
+_RECENT_FAILURES: dict[str, tuple[float, str]] = {}
+FAILURE_TTL_S = 120
+
+
+def _cached_fetch(url: str | list[str], data: bytes | None, name: str, timeout: int = 60) -> bytes:
+    """
+    GET/POST with a disk cache. With several mirrors they are all queried at once and the first
+    valid answer wins, so one broken or slow mirror no longer adds minutes of waiting.
+    """
     path = CACHE_DIR / "api" / name
     if path.exists():
         return path.read_bytes()
+    failed = _RECENT_FAILURES.get(name)
+    if failed and time.time() - failed[0] < FAILURE_TTL_S:
+        raise RuntimeError(f"{failed[1]} (retry in {int(FAILURE_TTL_S - (time.time() - failed[0]))} s)")
     urls = [url] if isinstance(url, str) else url
-    last: Exception | None = None
+    errors: list[str] = []
     body = None
-    for attempt in range(2):
-        for u in urls:
-            req = urllib.request.Request(u, data=data, headers={"User-Agent": USER_AGENT})
+    pool = ThreadPoolExecutor(max_workers=len(urls))
+    try:
+        futures = [pool.submit(_fetch_one, u, data, timeout) for u in urls]
+        for fut in as_completed(futures):
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as r:
-                    candidate = r.read()
-                json.loads(candidate)  # busy Overpass servers answer 200 with an HTML error page
-                body = candidate
+                body = fut.result()
                 break
-            except ValueError as e:
-                last = RuntimeError(f"server returned an error page instead of data ({e})")
-            except urllib.error.HTTPError as e:
-                last = e
-                if e.code not in (429, 502, 503, 504):
-                    raise
-            except urllib.error.URLError as e:
-                last = e
-        if body is not None:
-            break
-        time.sleep(3)
+            except Exception as e:  # noqa: BLE001 - every mirror failing is reported together below
+                errors.append(str(e))
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)  # don't wait for slower mirrors once one answered
     if body is None:
-        raise last  # type: ignore[misc]
+        msg = "all servers failed: " + "; ".join(errors)
+        _RECENT_FAILURES[name] = (time.time(), msg)
+        raise RuntimeError(msg)
+    _RECENT_FAILURES.pop(name, None)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
     return body
@@ -100,7 +123,7 @@ def buildings(west: float, south: float, east: float, north: float):
     if (east - west) * (north - south) > 0.06:
         raise HTTPException(400, "Area too large for building footprints")
     bbox = f"{south:.5f},{west:.5f},{north:.5f},{east:.5f}"
-    query = f'[out:json][timeout:120];way["building"]({bbox});out tags geom {MAX_BUILDINGS};'
+    query = f'[out:json][timeout:60];way["building"]({bbox});out tags geom {MAX_BUILDINGS};'
     name = "osm_" + hashlib.sha1(bbox.encode()).hexdigest()[:16] + ".json"
     try:
         raw = json.loads(_cached_fetch(OVERPASS_URLS, urllib.parse.urlencode({"data": query}).encode(), name))

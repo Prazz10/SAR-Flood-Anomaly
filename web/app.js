@@ -177,7 +177,9 @@
   document.addEventListener("click", (e) => { if (!$("search").contains(e.target)) $("results").hidden = true; });
 
   // ---------------------------------------------------------------- load an area
+  let loadSeq = 0;   // only the most recent click/search may install its area
   async function loadArea(lon, lat, name) {
+    const seq = ++loadSeq;
     if (state.popup) state.popup.remove();
     $("welcome").hidden = true;
     $("loading").hidden = false;
@@ -190,13 +192,16 @@
       const r = await fetch(`/api/area?lon=${lon}&lat=${lat}&size_km=${size}`);
       if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
       const area = await r.json();
+      if (seq !== loadSeq) return;   // a newer place was picked while this one was building
       state.place = name || `${Math.abs(lat).toFixed(3)}°${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(3)}°${lon >= 0 ? "E" : "W"}`;
       installArea(area);
     } catch (err) {
-      $("welcome").hidden = false;
-      alertBox(`Could not model this place: ${err.message}`);
+      if (seq !== loadSeq) return;
+      if (!state.area) $("welcome").hidden = false;
+      alertBox(`Could not model this place: ${escapeHtml(String(err.message))}`);
     } finally {
-      clearInterval(tick); $("loading").hidden = true;
+      clearInterval(tick);
+      if (seq === loadSeq) $("loading").hidden = true;
     }
   }
 
@@ -235,6 +240,21 @@
     if (area.layers.people_dp_u16) { const pd = decode(area.layers.people_dp_u16, Uint16Array); state.people = Float32Array.from(pd, (v) => v / 10); }
     setupBasins();
     state.drain = decode(area.layers.drainage_u8, Uint8Array);
+    // totals the impact meters are measured against
+    let land = 0, ppl = 0;
+    for (let i = 0; i < state.n; i++) { if (state.occ[i] < PERMANENT) land++; if (state.people) ppl += state.people[i]; }
+    state.landKm2 = land * (area.grid.cell_m ** 2) / 1e6;
+    state.peopleTotal = state.people ? ppl : null;
+    for (const k of ["area", "people", "deep"]) setStat(k, "–");
+    const note = $("area-note");
+    note.hidden = !area.incomplete;
+    if (area.incomplete) {
+      note.innerHTML = "<span>Part of the history (river flow or rainfall) could not be downloaded: the free data service is busy. Results without it are shown.</span>";
+      const b = document.createElement("button"); b.type = "button"; b.className = "chip"; b.textContent = "Retry";
+      const [lon, lat] = area.center, name = state.place;
+      b.onclick = () => loadArea(lon, lat, name);
+      note.append(b);
+    }
 
     const coords = area.grid.corners;
     for (const id of ["hist", "water", "streams"]) {
@@ -313,7 +333,9 @@
     $("fc-days").textContent = fc.time.length - 1;
 
     const probs = [["2", "2-year flood"], ["10", "10-year flood"], ["100", "100-year flood"]].map(([T, label]) => ({ T, label, p: chance(rl[T]) }));
-    $("fc-probs").innerHTML = probs.map((x) => `<div class="prob ${x.p >= 0.2 ? "hot" : ""}"><span>${x.p === 0 ? "<2" : Math.round(x.p * 100)}%</span><small>chance of a ${x.label}</small></div>`).join("");
+    probTiles($("fc-probs"), probs.map((x) => ({ p: x.p, label: `chance of a ${x.label}`,
+      tip: a.rating ? `Show a ${x.label} on the map (${fmt(a.rating.stage_for_return_period[x.T])} m)` : null,
+      go: a.rating ? () => animateTo(a.rating.stage_for_return_period[x.T]) : null })));
 
     const T = returnPeriod(likely), Tw = returnPeriod(worst);
     const p2 = probs[0].p;
@@ -334,6 +356,17 @@
       b.innerHTML = `${label} <small>${fmt(h)} m</small>`; b.onclick = () => animateTo(h); acts.append(b);
     }
     $("fc-src").textContent = `${fc.members}-member ${fc.source}, issued ${niceDate(fc.issued)}. Ensemble spread shows uncertainty; local rain and flash floods are not included.`;
+  }
+  // forecast probability tiles: a fill bar shows the chance; clicking one shows that event on the map
+  function probTiles(box, tiles) {
+    box.innerHTML = "";
+    for (const t of tiles) {
+      const el = document.createElement(t.go ? "button" : "div");
+      if (t.go) { el.type = "button"; el.onclick = t.go; el.title = t.tip; }
+      el.className = `prob ${t.p >= 0.2 ? "hot" : ""} ${t.go ? "clickable" : ""}`;
+      el.innerHTML = `<span>${pct(t.p)}</span><small>${t.label}</small><i class="pfill" style="width:${Math.max(t.p * 100, t.p > 0 ? 3 : 0)}%"></i>`;
+      box.append(el);
+    }
   }
   async function loadRainForecast(id) {
     $("fc-rain").textContent = ""; $("fc-rain-actions").innerHTML = "";
@@ -439,7 +472,14 @@
   }
   function renderRain() {
     const r = state.area.rainfall, mm = state.rain;
-    if (!r) { $("rain-rp").innerHTML = "<small>No rainfall record here</small>"; $("rain-hist").textContent = ""; return; }
+    if (!r) { $("rain-rp").innerHTML = "<small>No rainfall record here</small>"; $("rain-hist").textContent = ""; peakChart($("rain-years"), null); return; }
+    const nHit = mm > 0 ? r.annual_peaks.filter((p) => p.mm >= mm).length : 0;
+    peakChart($("rain-years"), r.annual_peaks, {
+      aria: `Wettest ${r.window_days} days of each year`, value: (p) => p.mm, threshold: mm,
+      capHit: mm > 0 ? `${nHit} year${nHit === 1 ? "" : "s"} were this wet` : "wettest spell each year",
+      tip: (p) => `<b>${p.year}: ${fmt(p.mm, 0)} mm</b>${r.window_days} days to ${niceDate(p.date)}<small>click to rain this storm</small>`,
+      pick: (p) => { state.rain = p.mm; $("rain").value = p.mm; update(); },
+    });
     const T = rainT(mm);
     $("rain-rp").innerHTML = mm <= 0 ? "<small>dry weather</small>" : `<strong>${rainWord(mm)}</strong>storm, ${r.window_days}-day total`;
     if (mm <= 0) { $("rain-hist").textContent = `Rain fills low hollows from their whole catchment (${Math.round(state.area.runoff_coefficient * 100)}% runs off). Record: ${r.period[0].slice(0, 4)}–${r.period[1].slice(0, 4)}.`; return; }
@@ -498,7 +538,8 @@
       ? { area: "km² under snow", people: "people in snowed-in areas", bld: "buildings snowed in", deep: "km² avalanche-prone", road: "km of road under snow" }
       : { area: "km² flooded", people: "people in flooded areas", bld: "buildings reached", deep: "km² deeper than 1.5 m", road: "km of road under water" };
     for (const [k, v] of Object.entries(L)) $(`l-${k}`).textContent = v;
-    if (state.area) { if (h === "snow" && !state.snowRec) loadSnow(); update(); }
+    state.facListKey = null;
+    if (state.area) { if (h === "snow" && !state.snowRec && state.snowLoading !== state.area.id) loadSnow(); update(); }
   }
 
   function snowT(cm) {
@@ -511,6 +552,7 @@
 
   async function loadSnow() {
     const a = state.area, id = a.id;
+    state.snowLoading = id;
     try {
       const r = await fetch(`/api/snow?lon=${a.center[0]}&lat=${a.center[1]}`);
       if (!r.ok) throw new Error((await r.json()).detail);
@@ -518,7 +560,10 @@
       if (!state.area || state.area.id !== id) return;
       state.snowRec = rec; setupSnow(rec);
     } catch (err) {
+      if (!state.area || state.area.id !== id) return;
       state.snowRec = { snowy: false, error: err.message }; setupSnow(state.snowRec);
+    } finally {
+      if (state.snowLoading === id) state.snowLoading = null;
     }
     loadSnowForecast(id);
   }
@@ -571,7 +616,7 @@
       badge.className = "badge none"; badge.textContent = "No snow climate";
       $("snow-title").textContent = rec.error ? "Snowfall record unavailable" : "It practically never snows here";
       $("snow-text").textContent = rec.error || `Only ${rec.snow_winters} of ${rec.winters} winters since 1940 had even 1 cm of snow in 3 days. The sliders still let you explore a hypothetical snowfall.`;
-      $("snow-years").innerHTML = ""; $("snow-rp").innerHTML = "<small>hypothetical</small>"; return;
+      peakChart($("snow-years"), null); $("snow-rp").innerHTML = "<small>hypothetical</small>"; return;
     }
     const T = snowT(cm), sev = severityOf(cm > 0 ? T : null);
     $("snow-rp").innerHTML = cm <= 0 ? "<small>no fresh snow</small>" : `<strong>${snowWord(cm)}</strong>snowfall, 3-day total`;
@@ -588,7 +633,12 @@
       $("snow-title").textContent = "Not in the snowfall record";
       $("snow-text").innerHTML = `More than any winter of the ${yrs} record (heaviest: ${fmt(top.cm, 0)} cm around ${niceDate(top.date)}), so it would be unprecedented.`;
     }
-    $("snow-years").innerHTML = peaks.filter((p) => p.year >= 1980).map((p) => `<span class="yr ${p.cm >= cm && cm > 0 ? "hit" : ""}" title="${niceDate(p.date)} · ${fmt(p.cm, 1)} cm">${p.label}</span>`).join("");
+    peakChart($("snow-years"), peaks, {
+      aria: "Largest 3-day snowfall of each winter", value: (p) => p.cm, threshold: cm, tick: (p) => p.label,
+      capHit: cm > 0 ? `${hits.length} winter${hits.length === 1 ? "" : "s"} had this much snow` : "biggest snowfall each winter",
+      tip: (p) => `<b>${p.label}: ${fmt(p.cm, 0)} cm</b>3 days to ${niceDate(p.date)}<small>click to show this snowfall</small>`,
+      pick: (p) => { state.playing = false; state.snowCm = p.cm; $("snow").value = p.cm; update(); },
+    });
   }
 
   async function loadSnowForecast(id) {
@@ -605,7 +655,9 @@
       $("sfc-days").textContent = fc.days;
       const chance = (cm) => fc.member_peaks.filter((p) => p.cm >= cm).length / n;
       const probs = rec && rec.snowy ? ["2", "10", "100"].map((T) => ({ T, p: chance(rec.return_levels[T]) })) : [];
-      $("sfc-probs").innerHTML = probs.map((x) => `<div class="prob ${x.p >= 0.2 ? "hot" : ""}"><span>${pct(x.p)}</span><small>chance of a ${x.T}-year snowfall</small></div>`).join("");
+      probTiles($("sfc-probs"), probs.map((x) => ({ p: x.p, label: `chance of a ${x.T}-year snowfall`,
+        tip: `Show a ${x.T}-year snowfall on the map (${fmt(rec.return_levels[x.T], 0)} cm)`,
+        go: () => { state.playing = false; state.snowCm = rec.return_levels[x.T]; $("snow").value = state.snowCm; update(); } })));
       const p2 = probs.length ? probs[0].p : 0, p10 = probs.length ? probs[1].p : 0, badge = $("sfc-badge");
       if (p10 >= 0.3) { badge.className = "badge severe"; badge.textContent = "Heavy snow likely"; }
       else if (p2 >= 0.2 || likely >= 10) { badge.className = "badge moderate"; badge.textContent = "Snow expected"; }
@@ -803,12 +855,139 @@
     panelTimer = setTimeout(() => { panelTimer = null; renderPanel(); }, 60);
   }
 
+  // ---------------------------------------------------------------- interactive stat tiles
+  // Numbers glide to their new value instead of jumping; a thin meter shows the share of the area's total.
+  function setStat(key, v, f, total, totalText) {
+    const el = $(`s-${key}`), tile = el.closest(".stat");
+    tile.classList.remove("na"); tile._retry = null;
+    if (typeof v !== "number" || !isFinite(v)) {
+      el._cur = null; el._to = null; el.textContent = v == null ? "–" : v; el._final = el.textContent;
+      $(`m-${key}`).style.width = "0%"; $(`t-${key}`).textContent = "";
+      return;
+    }
+    el._final = f(v); el._fmt = f;
+    const share = total ? Math.min(1, v / total) : 0;
+    $(`m-${key}`).style.width = `${(share * 100).toFixed(1)}%`;
+    $(`t-${key}`).textContent = total ? `${share > 0 && share < 0.01 ? "<1" : Math.round(share * 100)}% of ${totalText}` : "";
+    if (el._cur == null) { el._cur = v; el.textContent = el._final; return; }
+    el._from = el._cur; el._to = v; el._t0 = performance.now();
+    if (!el._raf) el._raf = requestAnimationFrame(function step(now) {
+      const t = Math.min(1, (now - el._t0) / 280), e = 1 - Math.pow(1 - t, 3);
+      el._cur = el._from + (el._to - el._from) * e;
+      el.textContent = t >= 1 ? el._final : el._fmt(el._cur);
+      el._raf = t < 1 ? requestAnimationFrame(step) : null;
+    });
+  }
+  function statNA(key, why, retry) {
+    const el = $(`s-${key}`), tile = el.closest(".stat");
+    el._cur = null; el.textContent = "n/a"; el._final = "n/a";
+    tile.classList.add("na"); tile.title = `${why}\nClick to try again.`; tile._retry = retry;
+    $(`m-${key}`).style.width = "0%"; $(`t-${key}`).textContent = "click to retry";
+  }
+  const statText = (key) => $(`s-${key}`)._final || $(`s-${key}`).textContent;
+  const STAT_TIPS = {
+    area: "Land under water (or snow) in this scenario, excluding normal river and lake water.",
+    people: "Residents of the affected cells (Meta HRSL 30 m population).",
+    bld: "OpenStreetMap buildings with ≥ 15 cm of water (or snow) around them.",
+    deep: "Area deeper than 1.5 m (snow mode: avalanche-prone slopes).",
+    road: "Length of OpenStreetMap roads under ≥ 15 cm.",
+    fac: "Hospitals, schools, fire/police stations, shelters and utilities reached.",
+  };
+  for (const tile of document.querySelectorAll(".stat")) {
+    tile.title = STAT_TIPS[tile.dataset.stat] + "\nClick to zoom the map to them.";
+    tile.onclick = () => {
+      if (tile.classList.contains("na") && tile._retry) { tile._retry(); return; }
+      zoomToStat(tile.dataset.stat, tile);
+    };
+  }
+
+  function cellLngLat(i) {
+    const a = state.area, w = a.grid.width, h = a.grid.height;
+    const tl = maplibregl.MercatorCoordinate.fromLngLat(a.grid.corners[0]);
+    const br = maplibregl.MercatorCoordinate.fromLngLat(a.grid.corners[2]);
+    const r = Math.floor(i / w), c = i % w;
+    return new maplibregl.MercatorCoordinate(tl.x + ((c + 0.5) / w) * (br.x - tl.x), tl.y + ((r + 0.5) / h) * (br.y - tl.y)).toLngLat();
+  }
+  function zoomToStat(kind, tile) {
+    if (!state.area) return;
+    let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], any = false;
+    const add = (lon, lat) => { any = true; lo = [Math.min(lo[0], lon), Math.min(lo[1], lat)]; hi = [Math.max(hi[0], lon), Math.max(hi[1], lat)]; };
+    const wetEnough = (i) => isWet(i) && totalDepth(i) > BLD_MIN_DEPTH;
+    if (kind === "road") { for (const g of state.roadSegs || []) if (wetEnough(g.i)) { add(...g.a); add(...g.b); } }
+    else if (kind === "fac") { for (const f of state.facilities || []) if (wetEnough(f.cell.i)) add(f.lon, f.lat); }
+    else if (kind === "bld") {
+      const c = state.bCells || [];
+      for (let k = 0; k < c.length; k += 2) if (snowMode() ? snowDepth(c[k]) > BLD_MIN_DEPTH : riverWet(c[k]) || rainDepth(c[k + 1]) > BLD_MIN_DEPTH) { const p = cellLngLat(c[k]); add(p.lng, p.lat); }
+    } else {
+      const deep = kind === "deep";
+      const w = state.area.grid.width; let r0 = Infinity, r1 = -1, c0 = Infinity, c1 = -1;
+      for (let i = 0; i < state.n; i++) {
+        if (state.occ[i] >= PERMANENT || !isWet(i)) continue;
+        if (deep && !(snowMode() ? isAvalanche(i, snowDepth(i)) : totalDepth(i) > 1.5)) continue;
+        if (kind === "people" && !(state.people && state.people[i] > 0)) continue;
+        const r = Math.floor(i / w), c = i % w;
+        if (r < r0) r0 = r; if (r > r1) r1 = r; if (c < c0) c0 = c; if (c > c1) c1 = c;
+      }
+      if (r1 >= 0) { const p = cellLngLat(r0 * w + c0), q = cellLngLat(r1 * w + c1); add(p.lng, p.lat); add(q.lng, q.lat); }
+    }
+    if (!any) { tile.classList.remove("empty"); void tile.offsetWidth; tile.classList.add("empty"); return; }
+    const pad = 0.002;
+    map.fitBounds([[lo[0] - pad, lo[1] - pad], [hi[0] + pad, hi[1] + pad]], { padding: { top: 80, bottom: 60, left: 60, right: window.innerWidth > 720 ? 410 : 60 },
+      pitch: map.getPitch(), bearing: map.getBearing(), duration: 1200, maxZoom: 16 });
+  }
+
+  // ---------------------------------------------------------------- annual-peak chart (hover + click to replay a year)
+  // One bar per year/winter; bars that reach the current scenario are highlighted, the scenario is a dashed line.
+  function peakChart(el, peaks, o) {
+    if (!peaks || !peaks.length) { el.innerHTML = ""; el._chart = null; return; }
+    const W = 340, H = 84, top = 12, bottom = 16, n = peaks.length;
+    let ch = el._chart;
+    if (!ch || ch.peaks !== peaks) {
+      const maxV = Math.max(...peaks.map(o.value)) * 1.08 || 1, bw = W / n, gap = n > 60 ? 0.5 : 1;
+      const y = (v) => H - bottom - (Math.max(v, 0) / maxV) * (H - top - bottom);
+      const ticks = [0, Math.floor((n - 1) / 2), n - 1];
+      const tickLabel = o.tick || ((p) => p.year);
+      el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${o.aria}">
+        <line class="base" x1="0" x2="${W}" y1="${H - bottom}" y2="${H - bottom}"/>
+        ${peaks.map((p, k) => `<g class="col" data-k="${k}"><rect class="hitbox" x="${k * bw}" y="0" width="${bw}" height="${H - bottom}"/><rect class="bar-m" x="${k * bw + gap / 2}" y="${y(o.value(p))}" width="${Math.max(bw - gap, 0.8)}" height="${H - bottom - y(o.value(p))}"/></g>`).join("")}
+        <line class="thr" x1="0" x2="${W}" y1="0" y2="0" vector-effect="non-scaling-stroke"/>
+        <text class="thr-label" x="2" y="0">this scenario</text>
+        ${ticks.map((k) => `<text class="axis" x="${Math.min(Math.max((k + 0.5) * bw, 14), W - 14)}" y="${H - 3}" text-anchor="middle">${tickLabel(peaks[k])}</text>`).join("")}
+      </svg><div class="cap"><span></span><span>hover a bar · click to replay it</span></div><div class="tip" hidden></div>`;
+      ch = el._chart = { peaks, y, maxV, cols: [...el.querySelectorAll(".col")], bars: [...el.querySelectorAll(".bar-m")],
+        thr: el.querySelector(".thr"), lab: el.querySelector(".thr-label"), tip: el.querySelector(".tip"), cap: el.querySelector(".cap span"), o };
+      const svg = el.querySelector("svg");
+      svg.addEventListener("mousemove", (e) => {
+        const g = e.target.closest(".col"); if (!g) return;
+        const k = +g.dataset.k, box = svg.getBoundingClientRect();
+        ch.cols.forEach((c, j) => c.classList.toggle("sel", j === k));
+        ch.tip.hidden = false;
+        ch.tip.innerHTML = ch.o.tip(peaks[k]);
+        const x = ((k + 0.5) / n) * box.width;
+        ch.tip.style.left = `${Math.min(Math.max(x, 90), box.width - 90)}px`;
+      });
+      svg.addEventListener("mouseleave", () => { ch.tip.hidden = true; ch.cols.forEach((c) => c.classList.remove("sel")); });
+      svg.addEventListener("click", (e) => { const g = e.target.closest(".col"); if (g) ch.o.pick(peaks[+g.dataset.k]); });
+    }
+    ch.o = o;
+    const t = o.threshold, show = t != null && t > 0;
+    ch.bars.forEach((b, k) => b.classList.toggle("hit", show && o.value(peaks[k]) >= t));
+    const ty = show ? ch.y(Math.min(t, ch.maxV)) : -100;
+    ch.thr.setAttribute("y1", ty); ch.thr.setAttribute("y2", ty);
+    ch.lab.setAttribute("y", Math.max(ty - 3, 9));
+    ch.thr.style.display = ch.lab.style.display = show ? "" : "none";
+    ch.cap.innerHTML = show ? `<i></i>${o.capHit}` : o.capHit;
+  }
+
   function renderPanel() {
     const a = state.area, s = state.stage, st = computeStats();
-    $("s-area").textContent = fmt(st.flooded, 2);
-    $("s-deep").textContent = fmt(st.deep, 2);
-    $("s-bld").textContent = st.bld == null ? "…" : st.bld.toLocaleString();
-    $("s-people").textContent = st.people == null ? "n/a" : roundPeople(st.people);
+    const snowy = snowMode();
+    setStat("area", st.flooded, (v) => fmt(v, 2), state.landKm2, `${fmt(state.landKm2, 0)} km² of land`);
+    setStat("deep", st.deep, (v) => fmt(v, 2), st.flooded, snowy ? "snowed area" : "flooded area");
+    if (st.bld == null) { if (!$("s-bld").closest(".stat").classList.contains("na")) setStat("bld", "…"); }
+    else setStat("bld", st.bld, (v) => Math.round(v).toLocaleString(), state.bCells.length / 2, `${(state.bCells.length / 2).toLocaleString()} buildings`);
+    if (st.people == null) setStat("people", "n/a");
+    else setStat("people", st.people, roundPeople, state.peopleTotal, `${roundPeople(state.peopleTotal)} residents`);
     renderExposure();
 
     const q = stageToQ(s), T = returnPeriod(q), sev = severityOf(T);
@@ -824,7 +1003,10 @@
       : "At this level the water stays within the normal river channel.";
 
     let title, text;
-    if (s <= 0.01) { title = "Normal conditions"; text = "Water at its usual level. Raise the slider or pick a scenario to see what floods."; }
+    if (s <= 0.01) {
+      title = "Normal conditions"; text = "Water at its usual level. Raise the slider, pick a scenario, or click a year below to replay its flood.";
+      if (a.discharge && a.rating) renderYears(a.discharge.annual_peaks.filter((p) => p.complete), null, 0); else $("years").innerHTML = "";
+    }
     else if (a.discharge && a.rating) {
       const peaks = a.discharge.annual_peaks.filter((p) => p.complete);
       const hits = peaks.filter((p) => p.q >= q);
@@ -838,11 +1020,11 @@
         title = "Not in the river record";
         text = `This needs more water than any year of the ${years} record (highest: ${fmt(top.q, 0)} m³/s on ${niceDate(top.date)}), so it would be unprecedented. ${where}`;
       }
-      renderYears(peaks, q);
+      renderYears(peaks, q, hits.length);
     } else {
       title = st.share > 0.6 ? "Mostly ground that has flooded before" : st.flooded ? "Mostly ground never seen flooded" : "No flooding";
       text = `${where} No river-flow record could be matched to this area, so the scenario cannot be ranked by return period.`;
-      $("years").innerHTML = "";
+      peakChart($("years"), null);
     }
     $("verdict-title").textContent = title;
     $("verdict-text").innerHTML = text;
@@ -851,8 +1033,13 @@
     renderLegend();
   }
 
-  function renderYears(peaks, q) {
-    $("years").innerHTML = peaks.map((p) => `<span class="yr ${p.q >= q ? "hit" : ""}" title="${niceDate(p.date)} · ${fmt(p.q, 0)} m³/s · ≈ ${fmt(p.stage_m)} m">${p.year}</span>`).join("");
+  function renderYears(peaks, q, nHits) {
+    peakChart($("years"), peaks, {
+      aria: "Largest river flow of each year", value: (p) => p.q, threshold: q,
+      capHit: q ? `${nHits} year${nHits === 1 ? "" : "s"} reached this flow` : "largest flow each year",
+      tip: (p) => `<b>${p.year}: ${fmt(p.q, 0)} m³/s</b>${niceDate(p.date)} · ≈ ${fmt(p.stage_m)} m above normal<small>click to show this flood</small>`,
+      pick: (p) => animateTo(p.stage_m),
+    });
   }
   const niceDate = (d) => new Date(d + "T00:00:00Z").toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 
@@ -881,12 +1068,13 @@
     power: { color: "#f4a261", label: "power substations" }, water: { color: "#9ab8ff", label: "water / sewage works" },
   };
   async function loadExposure(coords) {
-    state.facilities = null; state.roadSegs = null;
+    state.facilities = null; state.roadSegs = null; state.facListKey = null;
+    setStat("fac", "…"); setStat("road", "…");
     for (const id of ["fac", "roads-wet"]) if (map.getLayer(id)) { map.removeLayer(id); map.removeSource(id); }
     const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]), id = state.area.id;
     try {
       const r = await fetch(`/api/facilities?west=${Math.min(...lons)}&south=${Math.min(...lats)}&east=${Math.max(...lons)}&north=${Math.max(...lats)}`);
-      if (!r.ok) throw new Error();
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
       const d = await r.json();
       if (!state.area || state.area.id !== id) return;
       state.facilities = d.facilities.map((f) => ({ ...f, cell: cellAt(f.lon, f.lat) })).filter((f) => f.cell);
@@ -896,7 +1084,7 @@
         const cell = cellAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
         if (cell) segs.push({ a, b, i: cell.i, km: haversine(a, b) });
       }
-      state.roadSegs = segs;
+      state.roadSegs = segs; state.roadKm = segs.reduce((t, g) => t + g.km, 0); state.facListKey = null;
       map.addSource("roads-wet", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "roads-wet", type: "line", source: "roads-wet", paint: { "line-color": "#ff3b30", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 16, 5], "line-opacity": 0.95 } });
       map.addSource("fac", { type: "geojson", data: facGeo() });
@@ -905,7 +1093,12 @@
         "circle-radius": ["case", ["get", "wet"], 8, 4.5], "circle-stroke-width": ["case", ["get", "wet"], 3, 1],
         "circle-stroke-color": ["case", ["get", "wet"], "#ff3b30", "#0e141c"] } });
       applyVisibility(); renderPanel();
-    } catch { $("s-fac").textContent = "n/a"; $("s-road").textContent = "n/a"; }
+    } catch (err) {
+      if (!state.area || state.area.id !== id) return;
+      const why = `OpenStreetMap facilities and roads could not be loaded: ${err.message}`;
+      statNA("fac", why, () => loadExposure(coords)); statNA("road", why, () => loadExposure(coords));
+      $("fac-list").textContent = "";
+    }
   }
   function haversine(a, b) {
     const R = 6371, rad = Math.PI / 180, dLat = (b[1] - a[1]) * rad, dLon = (b[0] - a[0]) * rad;
@@ -918,32 +1111,56 @@
   function renderExposure() {
     if (!state.facilities || !state.roadSegs) { $("fac-list").innerHTML = ""; return; }
     const wetFac = state.facilities.filter((f) => isWet(f.cell.i) && totalDepth(f.cell.i) > BLD_MIN_DEPTH);
-    $("s-fac").textContent = `${wetFac.length} / ${state.facilities.length}`;
+    setStat("fac", wetFac.length, (v) => `${Math.round(v)} / ${state.facilities.length}`, state.facilities.length, `${state.facilities.length} places`);
     let km = 0; const feats = [];
     for (const sgm of state.roadSegs) if (isWet(sgm.i) && totalDepth(sgm.i) > BLD_MIN_DEPTH) {
       km += sgm.km; feats.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [sgm.a, sgm.b] } });
     }
-    $("s-road").textContent = fmt(km, 1);
+    setStat("road", km, (v) => fmt(v, 1), state.roadKm, `${fmt(state.roadKm, 0)} km of road`);
     map.getSource("roads-wet")?.setData({ type: "FeatureCollection", features: feats });
     map.getSource("fac")?.setData(facGeo());
-    if (!wetFac.length) { $("fac-list").innerHTML = state.facilities.length ? "No hospitals, schools or emergency services reached." : ""; return; }
+    const key = wetFac.map((f) => `${f.lon},${f.lat}`).join("|") + state.facilities.length + state.hazard;
+    if (key === state.facListKey) return;   // unchanged: keep the list (and its focus) while sliders move
+    state.facListKey = key;
+    if (!wetFac.length) { $("fac-list").innerHTML = state.facilities.length ? (snowMode() ? "No hospitals, schools or emergency services snowed in." : "No hospitals, schools or emergency services reached.") : ""; return; }
     const by = {};
     for (const f of wetFac) (by[f.kind] ||= []).push(f);
     const totals = {}; for (const f of state.facilities) totals[f.kind] = (totals[f.kind] || 0) + 1;
-    $("fac-list").innerHTML = Object.entries(by).map(([k, list]) =>
-      `<div><i class="fac-dot" style="background:${FAC_STYLE[k].color}"></i><strong>${list.length} of ${totals[k]}</strong> ${FAC_STYLE[k].label}: ${list.slice(0, 4).map((f) => escapeHtml(f.name || f.type)).join(", ")}${list.length > 4 ? ` +${list.length - 4} more` : ""}</div>`).join("");
+    const box = $("fac-list"); box.innerHTML = "";
+    for (const [k, list] of Object.entries(by)) {
+      const row = document.createElement("div");
+      row.innerHTML = `<i class="fac-dot" style="background:${(FAC_STYLE[k] || {}).color || "#fff"}"></i><strong>${list.length} of ${totals[k]}</strong> ${(FAC_STYLE[k] || { label: k }).label}: `;
+      list.slice(0, 4).forEach((f, j) => {
+        const b = document.createElement("button"); b.type = "button"; b.className = "fac-item";
+        b.textContent = facName(f); b.title = "Show on the map";
+        b.onclick = () => showFacility(f);
+        if (j) row.append(", ");
+        row.append(b);
+      });
+      if (list.length > 4) row.append(` +${list.length - 4} more`);
+      box.append(row);
+    }
+  }
+  const facName = (f) => String(f.name || f.type || f.kind || "unnamed");
+  function showFacility(f) {
+    if (state.popup) state.popup.remove();
+    const d = totalDepth(f.cell.i);
+    map.flyTo({ center: [f.lon, f.lat], zoom: Math.max(map.getZoom(), 15.5), duration: 1200 });
+    state.popup = new maplibregl.Popup({ maxWidth: "260px" }).setLngLat([f.lon, f.lat])
+      .setHTML(`<div class="eyebrow">${escapeHtml((FAC_STYLE[f.kind] || { label: f.kind }).label)}</div><div class="say"><strong>${escapeHtml(facName(f))}</strong><br>${snowMode() ? `About ${fmt(d * 100, 0)} cm of fresh snow here.` : `About ${fmt(d)} m of water here.`}</div>`).addTo(map);
   }
 
   // ---------------------------------------------------------------- buildings
   async function loadBuildings(coords) {
-    state.buildings = null; state.bHand = null;
+    state.buildings = null; state.bHand = null; state.bCells = null;
+    setStat("bld", "…");
     if (map.getLayer("bld")) { map.removeLayer("bld"); map.removeSource("bld"); }
     const lons = coords.map((c) => c[0]), lats = coords.map((c) => c[1]);
     const q = `west=${Math.min(...lons)}&south=${Math.min(...lats)}&east=${Math.max(...lons)}&north=${Math.max(...lats)}`;
     const areaId = state.area.id;
     try {
       const r = await fetch(`/api/buildings?${q}`);
-      if (!r.ok) throw new Error();
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
       const fc = await r.json();
       if (!state.area || state.area.id !== areaId) return;
       const cells = [];
@@ -976,8 +1193,9 @@
       map.addLayer({ id: "bld", type: "fill-extrusion", source: "bld", minzoom: 12,
         paint: { "fill-extrusion-height": ["get", "h"], "fill-extrusion-opacity": 0.92, "fill-extrusion-color": "#e8e4dc" } });
       applyVisibility(); updateBuildingsPaint(); renderPanel();
-    } catch {
-      $("s-bld").textContent = "n/a";
+    } catch (err) {
+      if (!state.area || state.area.id !== areaId) return;
+      statNA("bld", `OpenStreetMap buildings could not be loaded: ${err.message}`, () => loadBuildings(coords));
     }
   }
   function updateBuildingsPaint() {
@@ -1123,7 +1341,8 @@
   function openReport(img) {
     const a = state.area, st = computeStats(), m = scenarioMeta();
     const txt = (id) => $(id).innerText.trim();
-    const facHtml = $("fac-list").innerHTML;
+    const facHtml = escapeHtml($("fac-list").innerText.trim()).replace(/\n/g, "<br>");
+    const lab = (k) => escapeHtml($(`l-${k}`).textContent);
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Jalchitra report: ${escapeHtml(state.place)}</title>
 <style>body{font:14px/1.5 system-ui,Segoe UI,sans-serif;color:#111;margin:28px auto;max-width:820px;padding:0 20px}h1{font-size:22px;margin:0}
 .sub{color:#555;margin:2px 0 16px}img{width:100%;border-radius:8px;border:1px solid #ccc}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
@@ -1134,12 +1353,13 @@ small{color:#666}.fac-dot{display:inline-block;width:9px;height:9px;border-radiu
 ${img ? `<img src="${img}" alt="3D map of the scenario">` : ""}
 <h2>Scenario</h2>
 ${snowMode() ? `<p><b>${fmt(state.snowCm, 0)} cm</b> of fresh snow in 3 days at ${Math.round(state.snowRef)} m (${snowWord(state.snowCm)} snowfall), snowline at <b>${Math.round(state.snowline)} m</b>. ${escapeHtml(txt("snow-title"))}: ${escapeHtml(txt("snow-text"))}</p>` : ""}<p ${snowMode() ? 'hidden' : ''}>River <b>${fmt(state.stage)} m</b> above normal${m.river_flow_m3s != null ? ` (≈${m.river_flow_m3s.toLocaleString()} m³/s, ${tText(returnPeriod(stageToQ(state.stage)))})` : ""}${state.rain > 0 ? `, plus <b>${fmt(state.rain, 0)} mm</b> of rain in 3 days (${rainWord(state.rain)} storm)` : ""}.</p>
-<div class="grid"><div class="k"><b>${fmt(st.flooded, 2)} km²</b>flooded</div><div class="k"><b>${st.people == null ? "n/a" : roundPeople(st.people)}</b>people in flooded areas</div>
-<div class="k"><b>${st.bld == null ? "n/a" : st.bld.toLocaleString()}</b>buildings reached</div><div class="k"><b>${fmt(st.deep, 2)} km²</b>deeper than 1.5 m</div>
-<div class="k"><b>${txt("s-road")} km</b>road under water</div><div class="k"><b>${txt("s-fac")}</b>critical places reached</div></div>
+<div class="grid"><div class="k"><b>${fmt(st.flooded, 2)}</b>${lab("area")}</div><div class="k"><b>${st.people == null ? "n/a" : roundPeople(st.people)}</b>${lab("people")}</div>
+<div class="k"><b>${st.bld == null ? "n/a" : st.bld.toLocaleString()}</b>${lab("bld")}</div><div class="k"><b>${fmt(st.deep, 2)}</b>${lab("deep")}</div>
+<div class="k"><b>${escapeHtml(statText("road"))}</b>${lab("road")}</div><div class="k"><b>${escapeHtml(statText("fac"))}</b>critical places reached</div></div>
 ${facHtml ? `<div>${facHtml}</div>` : ""}
-<h2>Has this happened before?</h2><p><b>${escapeHtml(txt("verdict-title"))}.</b> ${escapeHtml(txt("verdict-text"))}</p>${state.rain > 0 ? `<p>${escapeHtml(txt("rain-hist"))}</p>` : ""}
-${$("forecast").hidden ? "" : `<h2>Forecast</h2><p><b>${escapeHtml(txt("fc-title"))}.</b> ${escapeHtml(txt("fc-text"))}</p><p>${escapeHtml(txt("fc-rain"))}</p>`}
+${snowMode() ? `${$("snow-forecast").hidden ? "" : `<h2>Snow forecast</h2><p><b>${escapeHtml(txt("sfc-title"))}.</b> ${escapeHtml(txt("sfc-text"))}</p>`}`
+  : `<h2>Has this happened before?</h2><p><b>${escapeHtml(txt("verdict-title"))}.</b> ${escapeHtml(txt("verdict-text"))}</p>${state.rain > 0 ? `<p>${escapeHtml(txt("rain-hist"))}</p>` : ""}
+${$("forecast").hidden ? "" : `<h2>Forecast</h2><p><b>${escapeHtml(txt("fc-title"))}.</b> ${escapeHtml(txt("fc-text"))}</p><p>${escapeHtml(txt("fc-rain"))}</p>`}`}
 <h2>Method and limits</h2><div><small>${$("method").innerHTML}</small></div>
 <p><small>Data: AWS Terrain Tiles, Esri World Imagery, EC JRC Global Surface Water, Copernicus GloFAS, ECMWF/ERA5 via Open-Meteo, Meta HRSL population, © OpenStreetMap contributors. For exploration only, not for emergency, planning or insurance decisions.</small></p>
 <script>setTimeout(()=>print(),400)<\/script></body></html>`;
@@ -1179,13 +1399,14 @@ ${$("forecast").hidden ? "" : `<h2>Forecast</h2><p><b>${escapeHtml(txt("fc-title
   $("snow").addEventListener("input", () => { state.playing = false; state.snowCm = +$("snow").value; update(); });
   $("snowline").addEventListener("input", () => { state.snowline = +$("snowline").value; update(); });
   $("snow-play").onclick = () => {
+    if (state.playing) { state.playing = false; return; }   // second click pauses
     const target = state.snowCm > 0.5 ? state.snowCm : +$("snow").max / 2, t0 = performance.now(), ms = 4000;
-    state.snowCm = 0; state.playing = true;
+    state.snowCm = 0; state.playing = true; $("snow-play").textContent = "❚❚";
     const step = (now) => {
-      if (!state.playing) return;
+      if (!state.playing) { $("snow-play").textContent = "▶"; return; }
       const f = Math.min(1, (now - t0) / ms);
       state.snowCm = target * f; $("snow").value = state.snowCm; update();
-      if (f < 1) requestAnimationFrame(step); else state.playing = false;
+      if (f < 1) requestAnimationFrame(step); else { state.playing = false; $("snow-play").textContent = "▶"; }
     };
     requestAnimationFrame(step);
   };

@@ -74,7 +74,7 @@ def overpass_query(west: float, south: float, east: float, north: float) -> str:
         rx = "|".join(values)
         parts.append(f'nwr["{key}"~"^({rx})$"]({bbox});')
     parts.append(f'way["highway"~"^({ROAD_CLASSES})$"]({bbox});')
-    return f"[out:json][timeout:120];({''.join(parts)});out tags center geom;"
+    return f"[out:json][timeout:60];({''.join(parts)});out tags center geom;"
 
 
 def parse_overpass(raw: dict) -> dict:

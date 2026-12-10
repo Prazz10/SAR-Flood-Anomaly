@@ -27,6 +27,7 @@ import math
 import urllib.parse
 import urllib.error
 import urllib.request
+import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 
@@ -78,6 +79,19 @@ def calibrate_stage(flood_stage: np.ndarray, occurrence: np.ndarray, main_river:
     }
 
 
+# Counts live requests that failed (rate limit, offline) on this thread, so a caller can avoid
+# caching a result that is only missing data because of a temporary outage.
+_failures = threading.local()
+
+
+def reset_failures() -> None:
+    _failures.n = 0
+
+
+def failure_count() -> int:
+    return getattr(_failures, "n", 0)
+
+
 def _get_json(url: str, cache_name: str, stale_glob: str | None = None) -> dict:
     """
     Fetch JSON with a disk cache. If the request fails (e.g. the free API's rate limit) and
@@ -89,6 +103,7 @@ def _get_json(url: str, cache_name: str, stale_glob: str | None = None) -> dict:
     try:
         return _fetch_json(url, path)
     except Exception:
+        _failures.n = failure_count() + 1
         if stale_glob:
             older = sorted((CACHE_DIR / "api").glob(stale_glob))
             if older:
@@ -101,7 +116,7 @@ def _fetch_json(url: str, path) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(req, timeout=60) as r:
+            with urllib.request.urlopen(req, timeout=30) as r:
                 data = json.loads(r.read())
             break
         except urllib.error.HTTPError as e:

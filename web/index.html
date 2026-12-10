@@ -6,7 +6,7 @@
   <title>Jalchitra · जलचित्र</title>
   <link rel="stylesheet" href="/static/vendor/maplibre-gl.css?v=5.24.0">
   <link rel="icon" type="image/svg+xml" href="/static/img/logo.svg">
-  <link rel="stylesheet" href="/static/app.css?v=31">
+  <link rel="stylesheet" href="/static/app.css?v=32">
 </head>
 <body>
   <div id="map"></div>
@@ -70,6 +70,7 @@
       </div>
     </div>
 
+    <div id="area-note" class="notice" hidden></div>
     <div class="panel-body">
       <section class="block forecast hz-snow" id="snow-forecast" hidden>
         <div class="eyebrow">Snow forecast · next <span id="sfc-days">15</span> days</div>
@@ -102,7 +103,7 @@
         <div class="eyebrow">Has this happened before?</div>
         <div class="verdict-head"><span id="snow-badge" class="badge">–</span><strong id="snow-title">–</strong></div>
         <p id="snow-text"></p>
-        <div id="snow-years" class="years"></div>
+        <div id="snow-years" class="peaks"></div>
       </section>
 
       <section class="block forecast hz-flood" id="forecast" hidden>
@@ -137,15 +138,19 @@
         <input id="rain" type="range" min="0" max="200" step="1" value="0" aria-label="Three-day rainfall in millimetres">
         <div class="chips small" id="rain-chips"></div>
         <p id="rain-hist" class="note"></p>
+        <div id="rain-years" class="peaks"></div>
       </section>
 
-      <section class="block impact">
-        <div class="stat"><span id="s-area">–</span><small id="l-area">km² flooded</small></div>
-        <div class="stat"><span id="s-people">–</span><small id="l-people">people in flooded areas</small></div>
-        <div class="stat"><span id="s-bld">–</span><small id="l-bld">buildings reached</small></div>
-        <div class="stat"><span id="s-deep">–</span><small id="l-deep">km² deeper than 1.5 m</small></div>
-        <div class="stat"><span id="s-road">–</span><small id="l-road">km of road under water</small></div>
-        <div class="stat"><span id="s-fac">–</span><small>critical places reached</small></div>
+      <section class="block impact-wrap">
+        <div class="eyebrow">Who and what is affected <span class="hint-inline">· click a tile to zoom the map there</span></div>
+        <div class="impact">
+          <button type="button" class="stat" data-stat="area"><span id="s-area">–</span><small id="l-area">km² flooded</small><i class="meter"><b id="m-area"></b></i><em id="t-area" class="of"></em></button>
+          <button type="button" class="stat" data-stat="people"><span id="s-people">–</span><small id="l-people">people in flooded areas</small><i class="meter"><b id="m-people"></b></i><em id="t-people" class="of"></em></button>
+          <button type="button" class="stat" data-stat="bld"><span id="s-bld">–</span><small id="l-bld">buildings reached</small><i class="meter"><b id="m-bld"></b></i><em id="t-bld" class="of"></em></button>
+          <button type="button" class="stat" data-stat="deep"><span id="s-deep">–</span><small id="l-deep">km² deeper than 1.5 m</small><i class="meter"><b id="m-deep"></b></i><em id="t-deep" class="of"></em></button>
+          <button type="button" class="stat" data-stat="road"><span id="s-road">–</span><small id="l-road">km of road under water</small><i class="meter"><b id="m-road"></b></i><em id="t-road" class="of"></em></button>
+          <button type="button" class="stat" data-stat="fac"><span id="s-fac">–</span><small>critical places reached</small><i class="meter"><b id="m-fac"></b></i><em id="t-fac" class="of"></em></button>
+        </div>
         <div id="fac-list" class="fac-list"></div>
       </section>
 
@@ -157,7 +162,7 @@
           <span id="bar-recur" class="recur"></span><span id="bar-new" class="new"></span>
         </div>
         <div class="bar-legend"><span><i class="sw recur"></i>Flooded before (1984–2021)</span><span><i class="sw new"></i>Never seen wet</span></div>
-        <div id="years" class="years"></div>
+        <div id="years" class="peaks"></div>
       </section>
 
       <section class="block">
@@ -213,6 +218,6 @@
   </template>
 
   <script src="/static/vendor/maplibre-gl.js?v=5.24.0"></script>
-  <script src="/static/app.js?v=31"></script>
+  <script src="/static/app.js?v=32"></script>
 </body>
 </html>

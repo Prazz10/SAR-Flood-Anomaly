@@ -31,6 +31,7 @@ def analyse_area(lon: float, lat: float, size_km: float = 8.0, stream_km2: float
         return json.loads(cache.read_text(encoding="utf-8"))
 
     t0 = time.time()
+    history.reset_failures()
     view = tiles.Grid.around(lon, lat, size_km, ZOOM)
     pad = int(view.width * PAD_FRACTION)
     big = tiles.Grid(view.z, view.x0 - pad, view.y0 - pad, view.width + 2 * pad, view.height + 2 * pad)
@@ -131,8 +132,12 @@ def analyse_area(lon: float, lat: float, size_km: float = 8.0, stream_km2: float
         "dem_source": dem_used,
         "elapsed_s": round(time.time() - t0, 1),
     }
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(result), encoding="utf-8")
+    # A record missing only because a free API was rate-limited or offline must not be cached for
+    # good: the next visit retries. (Terrain, water and population tiles stay cached on disk.)
+    result["incomplete"] = history.failure_count() > 0
+    if not result["incomplete"]:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(result), encoding="utf-8")
     return result
 
 
