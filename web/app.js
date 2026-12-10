@@ -15,9 +15,9 @@
     { name: "Wuzhou, China", sub: "Xi River", lon: 111.300, lat: 23.478 },
     { name: "Guwahati, Assam, India", sub: "Brahmaputra · monsoon floods", lon: 91.745, lat: 26.180 },
     { name: "Silchar, Assam, India", sub: "Barak river · June 2022 flood", lon: 92.797, lat: 24.823 },
-    { name: "Gulmarg, Kashmir, India", sub: "❄ snow · ski slopes", lon: 74.380, lat: 34.048, hazard: "snow" },
-    { name: "Manali, Himachal, India", sub: "❄ snow · Beas valley", lon: 77.189, lat: 32.243, hazard: "snow" },
-    { name: "Shimla, Himachal, India", sub: "❄ snow · hill town", lon: 77.173, lat: 31.104, hazard: "snow" },
+    { name: "Gulmarg, Kashmir, India", sub: "ski slopes", lon: 74.380, lat: 34.048, hazard: "snow" },
+    { name: "Manali, Himachal, India", sub: "Beas valley", lon: 77.189, lat: 32.243, hazard: "snow" },
+    { name: "Shimla, Himachal, India", sub: "hill town", lon: 77.173, lat: 31.104, hazard: "snow" },
   ];
   const UNKNOWN = 655.35;           // HAND sentinel (cells that drain out of the window)
   const PERMANENT = 75;             // % occurrence treated as normal river/lake water
@@ -77,10 +77,11 @@
   }
 
   // ---------------------------------------------------------------- welcome
+  const hzTag = (p) => `<span class="hz-tag ${p.hazard || "flood"}">${p.hazard === "snow" ? "Snow" : "Flood"}</span>`;
   for (const p of PRESETS) {
     const b = document.createElement("button");
     b.className = "chip"; b.type = "button";
-    b.innerHTML = `${p.name} <small>· ${p.sub}</small>`;
+    b.innerHTML = `${hzTag(p)}${p.name} <small>· ${p.sub}</small>`;
     b.onclick = () => { setHazard(p.hazard || "flood"); loadArea(p.lon, p.lat, p.name); };
     $("presets").append(b);
   }
@@ -89,7 +90,7 @@
   for (const p of PRESETS) {
     const b = document.createElement("button");
     b.className = "menu-item"; b.type = "button";
-    b.innerHTML = `<span class="grow">${p.name}<small>${p.sub}</small></span>`;
+    b.innerHTML = `<span class="grow">${p.name}<small>${hzTag(p)}${p.sub}</small></span>`;
     b.onclick = () => { closeMenu(); setHazard(p.hazard || "flood"); loadArea(p.lon, p.lat, p.name); };
     $("menu-presets").append(b);
   }

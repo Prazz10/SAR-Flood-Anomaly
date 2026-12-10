@@ -31,9 +31,9 @@ What else is on the panel:
 The Sentinel-1 SAR / TCEV anomaly method of Ta et al. (2026), which this repo started as a reproduction of,
 is kept as the point-level radar history ("flood-like radar anomalies at this spot since 2015").
 
-## ❄ Snow mode (branch `feat/snow`)
+## Snow mode
 
-Switch the top bar from **💧 Flood** to **❄ Snow** to paint fresh snow onto the 3D mountains:
+Switch the top bar from **Flood** to **Snow** to paint fresh snow onto the 3D mountains:
 
 * **Snowfall slider:** a 3-day fresh-snow total at the place's reference elevation. Chips give the 2-, 10- and 100-year snowfall and the record winter.
 * **Snowline slider:** rain below, snow above. The default is the typical snowline in this place's ten biggest storms, from ERA5 temperatures.
