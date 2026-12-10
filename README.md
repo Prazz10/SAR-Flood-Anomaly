@@ -1,4 +1,4 @@
-# Jalchitra (जलचित्र, "water picture"): see how a flood would spread over a place, and whether it has happened before
+# Jalchitra जलचित्र: see how a flood would spread over a place, and whether it has happened before
 
 📄 **Illustrated overview (PDF):** [docs/Jalchitra_Overview.pdf](docs/Jalchitra_Overview.pdf). It covers what is included, how the system works, the models, validation results and how to run it.
 
